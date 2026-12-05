@@ -1,5 +1,7 @@
 # AirFilter
 
+For Windows, see [AirFilter for Windows](desktop/README.md).
+
 An ad-free, single-screen Android VPN client based on SFA and sing-box, with English and Persian interfaces and a turbine connect button.
 
 - Import VLESS, VMess, single-peer full-tunnel WireGuard and compatible sing-box JSON from the clipboard or a file. Open supported files directly in AirFilter from Android.

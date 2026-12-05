@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
+     xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui">
+  <Package Name="AirFilter"
+           Manufacturer="AirFilter"
+           Version="0.3.3"
+           UpgradeCode="25DF8C10-C0D9-464D-998C-FC897FC80A38"
+           Scope="perMachine">
+    <MajorUpgrade DowngradeErrorMessage="A newer version of AirFilter is already installed." />
+    <MediaTemplate EmbedCab="yes" CompressionLevel="high" />
+    <Icon Id="AirFilterIcon" SourceFile="$(var.PublishDir)\AirFilter.exe" />
+    <Property Id="ARPPRODUCTICON" Value="AirFilterIcon" />
+    <Property Id="WIXUI_EXITDIALOGOPTIONALCHECKBOXTEXT" Value="Open AirFilter now" />
+    <Property Id="WixUnelevatedShellExecTarget" Value="[#AirFilterExe]" />
+    <CustomAction Id="LaunchAirFilter" BinaryRef="Wix4UtilCA_$(sys.BUILDARCHSHORT)"
+                  DllEntry="WixUnelevatedShellExec" Execute="immediate" Return="ignore" />
+    <ui:WixUI Id="WixUI_InstallDir" InstallDirectory="INSTALLFOLDER" />
+    <UI>
+      <Publish Dialog="WelcomeDlg" Control="Next" Event="NewDialog"
+               Value="InstallDirDlg" Order="3" Condition="NOT Installed" />
+      <Publish Dialog="InstallDirDlg" Control="Back" Event="NewDialog"
+               Value="WelcomeDlg" Order="3" Condition="NOT Installed" />
+      <Publish Dialog="ExitDialog" Control="Finish" Event="DoAction" Value="LaunchAirFilter" Order="1"
+               Condition="WIXUI_EXITDIALOGOPTIONALCHECKBOX = 1 AND NOT Installed" />
+    </UI>
+
+    <StandardDirectory Id="ProgramFiles64Folder">
+      <Directory Id="INSTALLFOLDER" Name="AirFilter" />
+    </StandardDirectory>
+    <StandardDirectory Id="ProgramMenuFolder" />
+
+    <Feature Id="AirFilterApp" Title="AirFilter">
+      <Component Id="AirFilterExecutable" Directory="INSTALLFOLDER">
+        <File Id="AirFilterExe" Source="$(var.PublishDir)\AirFilter.exe" KeyPath="yes">
+          <Shortcut Id="AirFilterStartMenu" Directory="ProgramMenuFolder" Name="AirFilter"
+                    Advertise="yes" WorkingDirectory="INSTALLFOLDER" />
+        </File>
+      </Component>
+      <Files Directory="INSTALLFOLDER" Include="$(var.PublishDir)\**">
+        <Exclude Files="$(var.PublishDir)\AirFilter.exe" />
+        <Exclude Files="$(var.PublishDir)\**.pdb" />
+      </Files>
+    </Feature>
+  </Package>
+</Wix>
