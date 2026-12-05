@@ -1,0 +1,7 @@
+<accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
+    android:description="@string/af_trigger_disclosure"
+    android:accessibilityEventTypes="typeWindowStateChanged"
+    android:accessibilityFeedbackType="feedbackGeneric"
+    android:packageNames="dev.airfilter.vpn"
+    android:canRetrieveWindowContent="false"
+    android:notificationTimeout="150" />
