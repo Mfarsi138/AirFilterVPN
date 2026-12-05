@@ -36,6 +36,7 @@ jobs:
         run: ./scripts/check-importer.ps1 -JavaHome '${{ steps.java21.outputs.path }}'
       - name: Build native core and APK
         env:
+          ORG_GRADLE_PROJECT_airfilterCompactApk: 'true'
           JAVA17_HOME: ${{ steps.java17.outputs.path }}
           JAVA21_HOME: ${{ steps.java21.outputs.path }}
         run: bash scripts/build-android.sh

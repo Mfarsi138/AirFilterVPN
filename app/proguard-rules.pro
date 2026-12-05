@@ -19,3 +19,7 @@
 # If you keep the line number information, uncomment this to
 # hide the original source file name.
 #-renamesourcefileattribute SourceFile
+
+# Gomobile's native bridge looks up generated classes and callbacks through JNI.
+-keep,includedescriptorclasses class go.** { *; }
+-keep,includedescriptorclasses class io.nekohasekai.libbox.** { *; }
