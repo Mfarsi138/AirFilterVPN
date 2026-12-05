@@ -25,9 +25,12 @@ jobs:
         with:
           go-version: '1.25.12'
           cache: false
-      - uses: android-actions/setup-android@v3
       - name: Install SDK and NDK
-        run: sdkmanager 'platforms;android-26' 'platforms;android-36' 'platforms;android-37.1' 'build-tools;36.0.0' 'ndk;28.0.13004108'
+        shell: bash
+        run: |
+          sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          "$sdkmanager" --licenses < <(yes) > /dev/null
+          "$sdkmanager" --install 'platforms;android-26' 'platforms;android-36' 'platforms;android-37.1' 'build-tools;36.0.0' 'ndk;28.0.13004108'
       - name: Check importer
         shell: pwsh
         run: ./scripts/check-importer.ps1 -JavaHome '${{ steps.java21.outputs.path }}'
