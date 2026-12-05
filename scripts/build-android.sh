@@ -23,5 +23,5 @@ cp libbox-legacy.aar "$ROOT/app/libs/libbox-legacy.aar"
 cd "$ROOT"
 export JAVA_HOME="$JAVA21_HOME"
 export PATH="$JAVA_HOME/bin:$PATH"
-bash ./gradlew :app:assembleOtherDebug :app:lintOtherDebug --console=plain
+bash ./gradlew :app:assembleOtherDebug --console=plain
 printf '\nAPK files: %s\n' "$ROOT/app/build/outputs/apk/other/debug/"

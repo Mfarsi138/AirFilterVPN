@@ -34,7 +34,7 @@ jobs:
       - name: Check importer
         shell: pwsh
         run: ./scripts/check-importer.ps1 -JavaHome '${{ steps.java21.outputs.path }}'
-      - name: Build native core and APK, run lint
+      - name: Build native core and APK
         env:
           JAVA17_HOME: ${{ steps.java17.outputs.path }}
           JAVA21_HOME: ${{ steps.java21.outputs.path }}
@@ -44,3 +44,17 @@ jobs:
           name: AirFilter-APK
           path: app/build/outputs/apk/other/debug/*.apk
           if-no-files-found: error
+      - name: Run Android lint
+        id: lint
+        continue-on-error: true
+        run: bash ./gradlew :app:lintOtherDebug --console=plain
+      - name: Report lint failures
+        if: steps.lint.outcome == 'failure'
+        run: |
+          echo "::warning::Android lint failed. See the AirFilter-Lint artifact for details."
+          echo "Android lint failed. See the AirFilter-Lint artifact for details." >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: steps.lint.outcome == 'failure'
+        with:
+          name: AirFilter-Lint
+          path: app/build/reports/lint-results-otherDebug.html

@@ -63,7 +63,7 @@ export JAVA21_HOME=/path/to/jdk-21
 bash scripts/build-android.sh
 ```
 
-اسکریپت، هسته را از commit ثابت دریافت می‌کند و فایل `core-patches/simple_urltest.go` را پیش از ساخت `libbox.aar` اضافه می‌کند. **AAR آمادهٔ اصلی جایگزین مناسبی نیست**؛ متد `simpleURLTest` این نسخه در آن وجود ندارد. سپس APK و lint را اجرا می‌کند. مسیر APK: `app/build/outputs/apk/other/debug/`.
+اسکریپت، هسته را از commit ثابت دریافت می‌کند و فایل `core-patches/simple_urltest.go` را پیش از ساخت `libbox.aar` اضافه می‌کند. **AAR آمادهٔ اصلی جایگزین مناسبی نیست**؛ متد `simpleURLTest` این نسخه در آن وجود ندارد. سپس APK را می‌سازد. در GitHub Actions، بررسی lint بعد از بارگذاری APK اجرا می‌شود و در صورت خطا، گزارش جداگانه در همان اجرا قرار می‌گیرد. مسیر APK: `app/build/outputs/apk/other/debug/`.
 
 بررسی جداگانهٔ واردکننده در PowerShell با JDK 17 یا بالاتر:
 
