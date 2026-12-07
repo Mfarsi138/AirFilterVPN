@@ -1,6 +1,28 @@
 ﻿<?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
-	<application android:allowBackup="true" android:icon="@mipmap/appicon" android:roundIcon="@mipmap/appicon_round" android:supportsRtl="true"></application>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools">
+	<application android:allowBackup="false" android:icon="@mipmap/ic_airfilter" android:roundIcon="@mipmap/ic_airfilter" android:supportsRtl="true"
+	             android:appComponentFactory="dev.airfilter.maui.AirFilterWorkerFactory" tools:replace="android:appComponentFactory">
+		<service android:name="dev.airfilter.maui.AirFilterVpnService" android:exported="true"
+		         android:process=":tunnel" android:foregroundServiceType="systemExempted" android:permission="android.permission.BIND_VPN_SERVICE">
+			<intent-filter><action android:name="android.net.VpnService" /></intent-filter>
+			<meta-data android:name="android.net.VpnService.SUPPORTS_ALWAYS_ON" android:value="false" />
+		</service>
+		<service android:name="dev.airfilter.maui.AirFilterProbeService" android:exported="false"
+		         android:process=":latency" />
+		<service android:name="dev.airfilter.maui.AirFilterAutoConnect" android:label="AirFilter auto-connect"
+		         android:exported="true" android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+			<intent-filter><action android:name="android.accessibilityservice.AccessibilityService" /></intent-filter>
+			<meta-data android:name="android.accessibilityservice" android:resource="@xml/airfilter_auto_connect" />
+		</service>
+	</application>
 	<uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 	<uses-permission android:name="android.permission.INTERNET" />
+	<uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+	<uses-permission android:name="android.permission.FOREGROUND_SERVICE_SYSTEM_EXEMPTED" />
+	<uses-permission android:name="android.permission.CAMERA" />
+	<uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
+	<uses-feature android:name="android.hardware.camera.any" android:required="false" />
+	<queries>
+		<intent><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent>
+	</queries>
 </manifest>

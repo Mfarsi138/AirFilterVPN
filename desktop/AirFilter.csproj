@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <TargetFrameworks Condition="$([MSBuild]::IsOSPlatform('windows'))">net11.0-windows10.0.19041.0</TargetFrameworks>
-    <TargetFrameworks Condition="'$(AirFilterMobile)' == 'true'">net11.0-android;net11.0-maccatalyst</TargetFrameworks>
+    <TargetFrameworks Condition="'$(AirFilterMobile)' == 'true'">net10.0-android</TargetFrameworks>
     <OutputType>Exe</OutputType>
     <RootNamespace>AirFilter</RootNamespace>
     <UseMaui>true</UseMaui>
@@ -10,8 +10,8 @@
     <Nullable>enable</Nullable>
     <ApplicationTitle>AirFilter</ApplicationTitle>
     <ApplicationId>dev.airfilter.desktop</ApplicationId>
-    <ApplicationDisplayVersion>0.3.3</ApplicationDisplayVersion>
-    <ApplicationVersion>8</ApplicationVersion>
+    <ApplicationDisplayVersion>0.3.7</ApplicationDisplayVersion>
+    <ApplicationVersion>12</ApplicationVersion>
     <SatelliteResourceLanguages>en;en-US;en-GB;fa;fa-IR</SatelliteResourceLanguages>
     <WindowsPackageType>None</WindowsPackageType>
     <SupportedOSPlatformVersion Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'windows'">10.0.19041.0</SupportedOSPlatformVersion>
@@ -19,16 +19,38 @@
     <SupportedOSPlatformVersion Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'android'">26.0</SupportedOSPlatformVersion>
     <SupportedOSPlatformVersion Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'maccatalyst'">15.0</SupportedOSPlatformVersion>
   </PropertyGroup>
+  <PropertyGroup Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'windows'">
+    <DefineConstants>$(DefineConstants);DISABLE_XAML_GENERATED_MAIN</DefineConstants>
+    <ApplicationIcon>Resources\AppIcon\airfilter.ico</ApplicationIcon>
+  </PropertyGroup>
+  <PropertyGroup Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'android'">
+    <ApplicationId>dev.airfilter.vpn.maui</ApplicationId>
+    <ApplicationDisplayVersion>1.0.2</ApplicationDisplayVersion>
+    <ApplicationVersion>737</ApplicationVersion>
+    <RuntimeIdentifiers>android-arm64</RuntimeIdentifiers>
+    <AndroidPackageFormats>apk</AndroidPackageFormats>
+    <AirFilterAndroidEngine Condition="'$(AirFilterAndroidEngine)' == ''">$(MSBuildProjectDirectory)/../airfilter/app/libs/libbox.aar</AirFilterAndroidEngine>
+  </PropertyGroup>
   <ItemGroup>
     <MauiIcon Include="Resources\AppIcon\appicon.svg" />
     <MauiSplashScreen Include="Resources\Splash\splash.svg" Color="#101D2A" BaseSize="128,128" />
     <MauiImage Include="Resources\Images\turbine.png" />
     <MauiFont Include="Resources\Fonts\*" />
-    <PackageReference Include="Microsoft.Maui.Controls" Version="11.0.10" />
-    <PackageReference Include="Microsoft.Extensions.Logging.Debug" Version="11.0.0" />
+    <PackageReference Include="Microsoft.Maui.Controls" Version="11.0.10" Condition="'$(AirFilterMobile)' != 'true'" />
+    <PackageReference Include="Microsoft.Extensions.Logging.Debug" Version="11.0.0" Condition="'$(AirFilterMobile)' != 'true'" />
+    <PackageReference Include="Microsoft.Maui.Controls" Version="10.0.0" Condition="'$(AirFilterMobile)' == 'true'" />
+    <PackageReference Include="Microsoft.Extensions.Logging.Debug" Version="10.0.0" Condition="'$(AirFilterMobile)' == 'true'" />
+  </ItemGroup>
+  <ItemGroup Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'android'">
+    <PackageReference Include="ZXing.Net.Maui.Controls" Version="0.10.4" />
+    <AndroidLibrary Include="$(AirFilterAndroidEngine)" Bind="false" />
+    <AndroidJavaSource Remove="Platforms/Android/**/*.java" />
+    <AndroidJavaSource Include="Platforms/Android/**/*.java" Bind="false" />
+    <AndroidAsset Include="Platforms/Android/Assets-sing-box-COPYING.txt" LogicalName="sing-box-COPYING.txt" />
   </ItemGroup>
   <ItemGroup Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'windows'">
     <FrameworkReference Include="Microsoft.WindowsDesktop.App.WindowsForms" />
+    <Content Include="Resources\AppIcon\airfilter.ico" Link="airfilter.ico" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <PackageReference Include="ZXing.Net" Version="0.16.11" />
     <PackageReference Include="Microsoft.WindowsAppSDK.AI" Version="2.5.5" ExcludeAssets="all" />
     <PackageReference Include="Microsoft.WindowsAppSDK.ML" Version="2.1.94" ExcludeAssets="all" />

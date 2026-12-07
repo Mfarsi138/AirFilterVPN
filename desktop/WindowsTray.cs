@@ -84,7 +84,7 @@ sealed class WindowsTray : IDisposable
         disconnect.Enabled = connected && !page.TrayIsBusy;
         if (connectedIcon != connected)
         {
-            window.SetIcon(connected ? icons.ConnectedPath : icons.DisconnectedPath);
+            window.SetIcon(connected ? icons.ConnectedPath : Path.Combine(AppContext.BaseDirectory, "airfilter.ico"));
             icon.Icon = connected ? icons.Connected : icons.Disconnected;
             connectedIcon = connected;
         }

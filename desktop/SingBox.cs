@@ -14,9 +14,16 @@ sealed class SingBox
     private Process? tunnel;
     private string? tunnelConfig;
     private WindowsVpn? windowsVpn;
+#if WINDOWS
+    private WindowsVpnWorker? worker;
+#endif
 
     public SingBox(string executable) => this.executable = executable;
-    public bool IsConnected => tunnel is { HasExited: false } || windowsVpn?.Adapter() is not null;
+    public bool IsConnected =>
+#if WINDOWS
+        worker is { IsRunning: true, HasTunnel: true } && TunnelAdapter() is not null ||
+#endif
+        tunnel is { HasExited: false } || windowsVpn?.Adapter() is not null;
     public bool IsAvailable => File.Exists(executable);
 
     public static bool IsAdministrator()
@@ -26,26 +33,17 @@ sealed class SingBox
         return new WindowsPrincipal(identity).IsInRole(WindowsBuiltInRole.Administrator);
     }
 
-    public static async Task RelaunchElevatedAsync()
-    {
-        var executable = Environment.ProcessPath ?? throw new InvalidOperationException("The app executable is unavailable.");
-        var start = new ProcessStartInfo(executable) { UseShellExecute = true, Verb = "runas" };
-        start.ArgumentList.Add("--connect");
-        using var elevated = Process.Start(start) ?? throw new InvalidOperationException("Windows could not open the elevated AirFilter window.");
-        for (var attempt = 0; attempt < 60; attempt++)
-        {
-            elevated.Refresh();
-            if (elevated.HasExited) throw new InvalidOperationException("The elevated window closed before it was ready. AirFilter is still open.");
-            if (elevated.MainWindowHandle != IntPtr.Zero) return;
-            await Task.Delay(250);
-        }
-        throw new InvalidOperationException("The elevated window did not appear. AirFilter is still open.");
-    }
-
     public async Task StartAsync(Profile profile, IReadOnlyList<string> bypass, IReadOnlyList<string> directIps)
     {
         if (IsConnected) return;
         if (tunnel is not null) await StopAsync();
+#if WINDOWS
+        if (worker is { IsRunning: false } stoppedWorker)
+        {
+            worker = null;
+            await stoppedWorker.CloseAsync();
+        }
+#endif
         windowsVpn = null;
         if (WindowsVpn.IsNative(profile))
         {
@@ -54,11 +52,18 @@ sealed class SingBox
             windowsVpn = entry;
             return;
         }
-        if (!OperatingSystem.IsWindows() || !IsAdministrator())
-            throw new InvalidOperationException("Windows administrator approval is required to connect.");
+        if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException();
         if (HasOtherVpnRoute())
             throw new InvalidOperationException("Another VPN is routing Windows traffic. Disconnect it before connecting AirFilter.");
         CheckAvailable();
+#if WINDOWS
+        if (!IsAdministrator())
+        {
+            worker ??= await WindowsVpnWorker.LaunchAsync();
+            await worker.ConnectAsync(profile, bypass, directIps);
+            return;
+        }
+#endif
         var file = WriteConfig(profile, bypass, directIps: directIps);
         Process? process = null;
         try
@@ -88,6 +93,9 @@ sealed class SingBox
 
     public async Task StopAsync()
     {
+#if WINDOWS
+        if (worker is { IsRunning: true, HasTunnel: true } elevated) await elevated.DisconnectAsync();
+#endif
         if (windowsVpn is { } entry)
         {
             await entry.DialAsync(disconnect: true);
@@ -106,6 +114,19 @@ sealed class SingBox
             if (file is not null) File.Delete(file);
         }
     }
+
+#if WINDOWS
+    public async Task ShutdownAsync()
+    {
+        var elevated = worker;
+        worker = null;
+        try { await StopAsync(); }
+        finally
+        {
+            if (elevated is not null) await elevated.CloseAsync();
+        }
+    }
+#endif
 
     public TunnelTraffic? GetTraffic()
     {
@@ -240,7 +261,7 @@ sealed class SingBox
         {
             UseShellExecute = false, CreateNoWindow = !hiddenConsole, WindowStyle = ProcessWindowStyle.Hidden,
             WorkingDirectory = Path.GetDirectoryName(file)!,
-            RedirectStandardError = true, RedirectStandardOutput = true,
+            RedirectStandardInput = true, RedirectStandardError = true, RedirectStandardOutput = true,
         };
         start.ArgumentList.Add(command);
         start.ArgumentList.Add("-c");
@@ -255,6 +276,7 @@ sealed class SingBox
         process.OutputDataReceived += (_, _) => { };
         ProcessErrors.Add(process, error);
         process.Start();
+        process.StandardInput.Close();
         process.BeginErrorReadLine();
         process.BeginOutputReadLine();
         return process;
@@ -281,21 +303,37 @@ sealed class SingBox
         using (process)
         {
             if (process.HasExited) return;
-            if (graceful && OperatingSystem.IsWindows() && AttachConsole((uint)process.Id))
+            if (graceful && OperatingSystem.IsWindows() && RequestConsoleStop((uint)process.Id))
             {
-                SetConsoleCtrlHandler(IntPtr.Zero, true);
-                try { GenerateConsoleCtrlEvent(0, 0); }
-                finally
-                {
-                    FreeConsole();
-                    SetConsoleCtrlHandler(IntPtr.Zero, false);
-                }
                 using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(3));
                 try { await process.WaitForExitAsync(timeout.Token); }
                 catch (OperationCanceledException) { }
             }
             if (!process.HasExited) process.Kill();
             await process.WaitForExitAsync();
+        }
+    }
+
+    private static bool RequestConsoleStop(uint processId)
+    {
+        const int standardInput = -10, standardOutput = -11, standardError = -12;
+        var input = GetStdHandle(standardInput);
+        var output = GetStdHandle(standardOutput);
+        var error = GetStdHandle(standardError);
+        if (!AttachConsole(processId)) return false;
+        try
+        {
+            if (!SetConsoleCtrlHandler(IntPtr.Zero, true)) return false;
+            return GenerateConsoleCtrlEvent(0, 0);
+        }
+        finally
+        {
+            FreeConsole();
+            SetConsoleCtrlHandler(IntPtr.Zero, false);
+            // Console attachment can replace these process-wide handles with handles that die on detach.
+            SetStdHandle(standardInput, input);
+            SetStdHandle(standardOutput, output);
+            SetStdHandle(standardError, error);
         }
     }
 
@@ -316,6 +354,8 @@ sealed class SingBox
 
     [DllImport("kernel32.dll", SetLastError = true)] private static extern bool AttachConsole(uint processId);
     [DllImport("kernel32.dll")] private static extern bool FreeConsole();
+    [DllImport("kernel32.dll", SetLastError = true)] private static extern IntPtr GetStdHandle(int standardHandle);
+    [DllImport("kernel32.dll", SetLastError = true)] private static extern bool SetStdHandle(int standardHandle, IntPtr handle);
     [DllImport("kernel32.dll")] private static extern bool SetConsoleCtrlHandler(IntPtr handler, bool add);
     [DllImport("kernel32.dll")] private static extern bool GenerateConsoleCtrlEvent(uint ctrlEvent, uint processGroupId);
     [DllImport("iphlpapi.dll")] private static extern uint GetBestInterface(uint destination, out uint index);

@@ -78,9 +78,24 @@ sealed class Turbine : IDrawable
         FillCircle(canvas, HubLight, .164f);
         Circle(canvas, Highlight, .205f, .008f);
         canvas.StrokeColor = Signal;
-        canvas.StrokeSize = .018f;
-        canvas.DrawArc(-.078f, -.078f, .156f, .156f, 130, 50, true, false);
-        canvas.DrawLine(0, -.105f, 0, -.015f);
+        if (OperatingSystem.IsAndroid())
+        {
+            canvas.StrokeSize = .027f;
+            canvas.StrokeLineCap = LineCap.Round;
+            canvas.DrawArc(-.105f, -.105f, .21f, .21f, 135, 45, true, false);
+            canvas.DrawLine(0, -.138f, 0, -.015f);
+        }
+        else
+        {
+            canvas.StrokeSize = .026f;
+            var power = new PathF();
+            power.MoveTo(-.061f, -.075f);
+            power.CurveTo(-.095f, -.05f, -.1f, .01f, -.079f, .054f);
+            power.CurveTo(-.047f, .113f, .047f, .113f, .079f, .054f);
+            power.CurveTo(.1f, .01f, .095f, -.05f, .061f, -.075f);
+            canvas.DrawPath(power);
+            canvas.DrawLine(0, -.115f, 0, -.012f);
+        }
         canvas.RestoreState();
     }
 

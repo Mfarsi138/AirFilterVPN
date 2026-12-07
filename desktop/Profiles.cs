@@ -19,6 +19,7 @@ sealed class Settings
     public string? Selected { get; set; }
     public string? DefaultProfile { get; set; }
     public bool AutoPick { get; set; }
+    public bool AndroidAutoConnect { get; set; }
     public bool Persian { get; set; }
 
     public static Settings Load(string file) =>
@@ -94,7 +95,7 @@ static class Profiles
     }
 
     public static JsonObject Config(Profile profile, IReadOnlyList<string> bypass, int? proxyPort = null,
-        IReadOnlyList<string>? directIps = null)
+        IReadOnlyList<string>? directIps = null, bool android = false)
     {
         var server = JsonNode.Parse(profile.ServerJson)!.AsObject();
         var wireGuardDns = server["airfilter_dns"] is JsonArray configuredDns
@@ -113,17 +114,19 @@ static class Profiles
                 rules.Add(new JsonObject { ["ip_cidr"] = Strings(addresses), ["outbound"] = "direct" });
             }
             rules.Add(new JsonObject { ["port"] = 53, ["action"] = "hijack-dns" });
-            if (bypass.Count > 0) rules.Add(new JsonObject { ["process_path"] = Strings(bypass), ["outbound"] = "direct" });
+            if (!android && bypass.Count > 0) rules.Add(new JsonObject { ["process_path"] = Strings(bypass), ["outbound"] = "direct" });
         }
         var outbounds = new JsonArray(new JsonObject { ["type"] = "direct", ["tag"] = "direct" });
         if (!endpoint) outbounds.Add(server);
         var dnsServers = new JsonArray(new JsonObject { ["type"] = "local", ["tag"] = "system" });
         for (var index = 0; index < wireGuardDns.Length; index++)
             dnsServers.Add(new JsonObject { ["type"] = "udp", ["tag"] = $"wg-dns-{index}", ["server"] = wireGuardDns[index], ["detour"] = "vpn" });
+        if (android && wireGuardDns.Length == 0)
+            dnsServers.Add(new JsonObject { ["type"] = "https", ["tag"] = "vpn-dns", ["server"] = "1.1.1.1", ["detour"] = "vpn" });
         var result = new JsonObject
         {
             ["log"] = new JsonObject { ["level"] = "warn" },
-            ["dns"] = new JsonObject { ["servers"] = dnsServers, ["final"] = wireGuardDns.Length > 0 ? "wg-dns-0" : "system" },
+            ["dns"] = new JsonObject { ["servers"] = dnsServers, ["final"] = wireGuardDns.Length > 0 ? "wg-dns-0" : android ? "vpn-dns" : "system" },
             ["inbounds"] = proxyPort is int port
                 ? new JsonArray(new JsonObject { ["type"] = "mixed", ["listen"] = "127.0.0.1", ["listen_port"] = port })
                 : new JsonArray(new JsonObject
@@ -139,6 +142,12 @@ static class Profiles
                 ["default_domain_resolver"] = "system", ["final"] = "vpn",
             },
         };
+        if (android && proxyPort is null)
+        {
+            var tun = result["inbounds"]![0]!.AsObject();
+            tun.Remove("interface_name");
+            if (bypass.Count > 0) tun["exclude_package"] = Strings(bypass);
+        }
         if (endpoint) result["endpoints"] = new JsonArray(server);
         return result;
     }

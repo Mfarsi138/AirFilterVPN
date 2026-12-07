@@ -2,6 +2,10 @@
 
 namespace AirFilter;
 
+#if ANDROID
+using ZXing.Net.Maui.Controls;
+#endif
+
 public static class MauiProgram
 {
 	public static MauiApp CreateMauiApp()
@@ -15,6 +19,9 @@ public static class MauiProgram
 				fonts.AddFont("OpenSans-Semibold.ttf", "OpenSansSemibold");
 			});
 
+#if ANDROID
+		builder.UseBarcodeReader();
+#endif
 #if DEBUG
 		builder.Logging.AddDebug();
 #endif

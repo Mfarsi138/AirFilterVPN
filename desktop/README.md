@@ -1,9 +1,9 @@
 # AirFilter for Windows
 
-AirFilter for Windows is a .NET MAUI client. Download the Windows x64 MSI from [GitHub Releases](https://github.com/Mfarsi138/AirFilterVPN/releases/tag/windows-v0.3.3) to install it offline.
+AirFilter for Windows is a .NET MAUI client. Download the Windows x64 MSI from [GitHub Releases](https://github.com/Mfarsi138/AirFilterVPN/releases/tag/windows-v0.3.7) to install it offline.
 
 - Import VLESS, VMess, single-peer full-tunnel WireGuard, and compatible sing-box configurations. The Windows camera scanner reads supported configuration QR codes automatically.
-- Open **App routing** to choose programs that connect directly. Set up automatic connection, IP exceptions, or the English/Persian interface in **Advanced settings**. IP exceptions apply to VLESS, VMess, and WireGuard on the next connection.
+- Open **App routing** to choose programs that connect directly. Set up automatic connection, IP exceptions, or the English/Persian interface in **Advanced settings**, where the app also displays its version and GitHub link. IP exceptions apply to VLESS, VMess, and WireGuard on the next connection.
 - Create L2TP/PPTP connections in Windows VPN settings, then add them from **+ → Windows VPN (L2TP / PPTP)**. Windows manages the credentials and routing for these connections.
 
 ## Build for Windows x64

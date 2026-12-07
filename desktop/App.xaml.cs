@@ -41,7 +41,7 @@ public partial class App : Application
                 }
             }
             tray = new WindowsTray(page, native.AppWindow, Show, ExitAsync);
-            page.ExitRequested += ExitAsync;
+            WinUI.Program.RegisterWindow(() => native.DispatcherQueue.TryEnqueue(Show));
             native.AppWindow.Closing += (_, e) =>
             {
                 if (readyToClose) return;

@@ -12,6 +12,11 @@ public partial class MainPage
         var choice = await DisplayActionSheetAsync(T("Add configuration", "افزودن کانفیگ"), T("Cancel", "لغو"), null, clipboard, qr, file, native);
         if (choice == native) await ImportWindowsVpnAsync();
         if (choice == qr) await ImportQrAsync();
+#elif ANDROID
+        var manual = T("Enter configuration", "وارد کردن دستی کانفیگ");
+        var choice = await DisplayActionSheetAsync(T("Add configuration", "افزودن کانفیگ"), T("Cancel", "لغو"), null, clipboard, qr, file, manual);
+        if (choice == qr) await ImportAndroidQrAsync();
+        if (choice == manual) await EnterAndroidConfigAsync();
 #else
         var choice = await DisplayActionSheetAsync(T("Add configuration", "افزودن کانفیگ"), T("Cancel", "لغو"), null, clipboard, file);
 #endif

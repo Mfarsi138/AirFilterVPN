@@ -7,26 +7,48 @@ namespace AirFilter;
 
 public partial class MainPage : ContentPage
 {
+#if ANDROID
+    private static readonly Color Ink = Color.FromArgb("#EDF3F8");
+    private static readonly Color Quiet = Color.FromArgb("#B7CAD7");
+    private static readonly Color Sky = Color.FromArgb("#84D4F4");
+    private static readonly Color Dark = Color.FromArgb("#102237");
+    private static readonly Color Panel = Color.FromArgb("#152C43");
+    private static readonly Color Line = Color.FromArgb("#34546E");
+#else
     private static readonly Color Ink = Color.FromArgb("#EAF2F8");
     private static readonly Color Quiet = Color.FromArgb("#ABC1D3");
     private static readonly Color Sky = Color.FromArgb("#84D4F4");
     private static readonly Color Dark = Color.FromArgb("#101E2D");
     private static readonly Color Panel = Color.FromArgb("#1A2C3F");
     private static readonly Color Line = Color.FromArgb("#34506A");
+#endif
     private readonly string settingsFile = Path.Combine(FileSystem.Current.AppDataDirectory, "profiles.json");
+#if ANDROID
+    private readonly AndroidTunnel vpn = new();
+#else
     private readonly SingBox vpn = new(Path.Combine(AppContext.BaseDirectory, "engine", "sing-box.exe"));
+#endif
     private readonly Settings settings;
     private readonly Dictionary<string, TestResult> results = [];
     private sealed record TestResult(int? Milliseconds, string? Error, bool CanRemove);
     private readonly HashSet<string> runningTriggerApps = new(StringComparer.OrdinalIgnoreCase);
     private readonly VerticalStackLayout profileRows = new() { Spacing = 6 };
     private readonly HashSet<string> expandedSections = [];
+#if WINDOWS
+    private readonly LoadingRing loadingRing = new();
+    private readonly GraphicsView activity = new()
+    {
+        WidthRequest = 30, HeightRequest = 30, HorizontalOptions = LayoutOptions.Center,
+    };
+#else
     private readonly ActivityIndicator activity = new() { Color = Sky, HeightRequest = 20 };
+#endif
     private readonly Turbine rotor = new();
 #if WINDOWS
     private readonly Windows.UI.ViewManagement.UISettings motion = new();
 #endif
     private readonly GraphicsView turbine = new() { WidthRequest = 178, HeightRequest = 178 };
+    private readonly Label currentProfile = new() { FontSize = 13, TextColor = Quiet, HorizontalTextAlignment = TextAlignment.Center };
     private readonly Label status = new() { FontSize = 21, FontAttributes = FontAttributes.Bold, HorizontalTextAlignment = TextAlignment.Center };
     private readonly Label feedback = new() { FontSize = 13, TextColor = Quiet, HorizontalTextAlignment = TextAlignment.Center };
     private readonly Label speed = new() { FontSize = 13, TextColor = Quiet, HorizontalTextAlignment = TextAlignment.Center };
@@ -44,7 +66,6 @@ public partial class MainPage : ContentPage
     private bool connected;
     private bool closing;
     private bool windowVisible = true;
-    private bool startupConnect = Environment.GetCommandLineArgs().Contains("--connect");
 
     public MainPage()
     {
@@ -61,7 +82,7 @@ public partial class MainPage : ContentPage
         };
         feedback.IsVisible = !string.IsNullOrWhiteSpace(feedback.Text);
         BuildPage();
-        Loaded += async (_, _) =>
+        Loaded += (_, _) =>
         {
             monitor ??= Dispatcher.CreateTimer();
             monitor.Interval = TimeSpan.FromSeconds(2);
@@ -75,13 +96,30 @@ public partial class MainPage : ContentPage
                 trafficTimer.Tick += (_, _) => UpdateTraffic();
                 trafficTimer.Start();
             }
-            if (startupConnect)
-            {
-                startupConnect = false;
-                await WithProgressAsync(ConnectAsync);
-            }
+#if ANDROID
+            MainActivity.ConfigurationOpened -= ImportOpenedConfiguration;
+            MainActivity.ConfigurationOpened += ImportOpenedConfiguration;
+            if (MainActivity.TakeConfiguration() is { } imported) ImportOpenedConfiguration(imported);
+#endif
         };
     }
+
+#if ANDROID
+    private async void ImportOpenedConfiguration(string text)
+    {
+        if (busy)
+        {
+            await DisplayAlertAsync(T("AirFilter is busy", "AirFilter در حال انجام کار است"),
+                T("Open the configuration again after the current operation finishes.", "بعد از پایان کار جاری دوباره فایل را باز کن."),
+                T("OK", "باشه"));
+            return;
+        }
+        if (await DisplayAlertAsync(T("Import configuration?", "کانفیگ وارد شود؟"),
+                T("Add the VPN profile from the selected file.", "کانفیگ VPN را از فایل انتخاب‌شده اضافه کن."),
+                T("Import", "وارد کردن"), T("Cancel", "لغو")))
+            await WithProgressAsync(() => ImportAsync(text));
+    }
+#endif
 
     public async Task StopBeforeCloseAsync()
     {
@@ -90,7 +128,11 @@ public partial class MainPage : ContentPage
         trafficTimer?.Stop();
         animation?.Stop();
         while (busy) await Task.Delay(100);
+#if WINDOWS
+        await vpn.ShutdownAsync();
+#else
         await vpn.StopAsync();
+#endif
     }
 
     private Profile? Selected => settings.Profiles.Find(profile => profile.Id == settings.Selected);
@@ -104,7 +146,6 @@ public partial class MainPage : ContentPage
         : rates is { } sample ? $"↓ {FormatRate(sample.Download)}   ↑ {FormatRate(sample.Upload)}"
         : T("Measuring speed…", "در حال اندازه‌گیری سرعت…");
     internal event Action? TrayStateChanged;
-    internal event Func<Task>? ExitRequested;
 
     internal void SetWindowVisible(bool visible)
     {
@@ -117,6 +158,9 @@ public partial class MainPage : ContentPage
 
     private void BuildPage()
     {
+#if ANDROID
+        AndroidTunnel.UpdateAutomaticConnection(settings);
+#endif
         if (Content is ScrollView)
         {
             tools.Children.Remove(profileRows);
@@ -127,6 +171,7 @@ public partial class MainPage : ContentPage
                 connectionHost.Children.Remove(speed);
                 connectionHost.Children.Remove(activity);
                 connectionHost.Children.Remove(feedback);
+                connectionHost.Children.Remove(currentProfile);
             }
         }
         BackgroundColor = Dark;
@@ -135,20 +180,43 @@ public partial class MainPage : ContentPage
         var connection = new VerticalStackLayout { Spacing = 9, HorizontalOptions = LayoutOptions.Fill, VerticalOptions = LayoutOptions.Center };
         connect = Action("", () => WithProgressAsync(ConnectAsync), primary: true);
         var picture = new ContentView { Content = turbine, HorizontalOptions = LayoutOptions.Center };
+#if ANDROID
+        connect.BackgroundColor = Colors.Transparent;
+        connect.TextColor = Colors.Transparent;
+        connect.BorderWidth = 0;
+        connect.Padding = 0;
+        connect.CornerRadius = 89;
+        var turbineControl = new Grid { WidthRequest = 178, HeightRequest = 178, HorizontalOptions = LayoutOptions.Center };
+        turbineControl.Add(picture);
+        turbineControl.Add(connect);
+        connection.Children.Add(turbineControl);
+#else
         var tap = new TapGestureRecognizer();
         tap.Tapped += async (_, _) => await WithProgressAsync(ConnectAsync);
         picture.GestureRecognizers.Add(tap);
         connection.Children.Add(picture);
+#endif
         connection.Children.Add(status);
+#if ANDROID
+        connection.Children.Add(currentProfile);
+#endif
         connection.Children.Add(speed);
+#if !ANDROID
         connection.Children.Add(connect);
+#endif
         connection.Children.Add(activity);
         connection.Children.Add(feedback);
         var connectionPanel = new Border
         {
-            Stroke = Line, StrokeShape = new Microsoft.Maui.Controls.Shapes.RoundRectangle { CornerRadius = 20 },
+            Stroke = Line, StrokeShape = new Microsoft.Maui.Controls.Shapes.RoundRectangle { CornerRadius = OperatingSystem.IsAndroid() ? 28 : 20 },
             BackgroundColor = Panel, Padding = new Thickness(18, 14), Content = connection,
         };
+#if ANDROID
+        connectionPanel.Background = new LinearGradientBrush(new GradientStopCollection
+        {
+            new(Color.FromArgb("#213F59"), 0), new(Dark, 1),
+        }, new Point(0, 0), new Point(0, 1));
+#endif
 
         tools = new VerticalStackLayout { Spacing = 13 };
         var profileHeader = new Grid { ColumnDefinitions = { new ColumnDefinition(GridLength.Star), new ColumnDefinition(GridLength.Auto) } };
@@ -193,6 +261,12 @@ public partial class MainPage : ContentPage
             if (results.TryGetValue(profile.Id, out var result)) caption += result.Milliseconds is int ms ? $"   • {ms} ms" : T("   • Failed", "   • ناموفق");
             var choose = Action(caption, () => ChooseProfileAsync(profile.Id), primary: selected);
             choose.HorizontalOptions = LayoutOptions.Fill;
+#if ANDROID
+            choose.CornerRadius = 14;
+            choose.BorderColor = selected ? Sky : Line;
+            choose.BackgroundColor = selected ? Color.FromArgb("#213F59") : Panel;
+            choose.TextColor = Ink;
+#endif
             var edit = Action("⋯", () => ProfileOptionsAsync(profile));
             SemanticProperties.SetDescription(edit, T("Profile options", "گزینه‌های کانفیگ"));
             var line = new Grid { ColumnSpacing = 7, ColumnDefinitions = { new ColumnDefinition(GridLength.Star), new ColumnDefinition(GridLength.Auto) } };
@@ -209,12 +283,27 @@ public partial class MainPage : ContentPage
         content.Children.Add(Text(T("Apps listed here bypass VLESS, VMess, and WireGuard connections.",
             "برنامه‌های این فهرست برای اتصال‌های VLESS، VMess و WireGuard مستقیم وصل می‌شوند."), Quiet, 13));
         AddAppList(content, settings.DirectApps);
+#if ANDROID
+        content.Children.Add(Action(T("Choose apps", "انتخاب برنامه‌ها"), () => ManageAndroidAppsAsync(settings.DirectApps, triggers: false)));
+#else
         content.Children.Add(Action(T("Add app to bypass", "افزودن برنامه به اتصال مستقیم"), () => PickAppAsync(settings.DirectApps)));
+#endif
         return content;
     }
 
     private View AdvancedSection()
     {
+#if WINDOWS
+        var version = Environment.ProcessPath is { } executable
+            ? FileVersionInfo.GetVersionInfo(executable).ProductVersion ?? AppInfo.Current.VersionString
+            : AppInfo.Current.VersionString;
+#else
+        var version = AppInfo.Current.VersionString;
+#endif
+        const string repository = "github.com/Mfarsi138/AirFilterVPN";
+        var github = Action(repository, () => Launcher.Default.OpenAsync(new Uri($"https://{repository}")));
+        github.FlowDirection = FlowDirection.LeftToRight;
+
         var language = Action(settings.Persian ? "English" : "فارسی", () =>
         {
             settings.Persian = !settings.Persian;
@@ -231,6 +320,8 @@ public partial class MainPage : ContentPage
                 Option(T("Select the fastest server", "انتخاب سریع‌ترین سرور"), settings.AutoPick, value => settings.AutoPick = value),
                 Section("auto", T("Automatic connection", "اتصال خودکار"), AutoConnectSection()),
                 Section("ips", T("IP addresses outside VPN", "آدرس‌های IP خارج از VPN"), DirectIpsSection()),
+                Row(Text(T("Version", "نسخه"), Ink, 14), Text(version, Quiet, 14)),
+                github,
             },
         };
     }
@@ -281,9 +372,29 @@ public partial class MainPage : ContentPage
             return Task.CompletedTask;
         }));
         AddAppList(content, settings.TriggerApps);
+#if ANDROID
+        content.Children.Add(Action(T("Choose trigger apps", "انتخاب برنامه‌های اتصال خودکار"), () => ManageAndroidAppsAsync(settings.TriggerApps, triggers: true)));
+#else
         content.Children.Add(Action(T("Add app to auto-connect", "افزودن برنامه به اتصال خودکار"), () => PickAppAsync(settings.TriggerApps)));
+#endif
+#if ANDROID
+        content.Children.Add(Option(T("Enable automatic connection", "فعال‌کردن اتصال خودکار"), settings.AndroidAutoConnect, enabled =>
+        {
+            settings.AndroidAutoConnect = enabled;
+            AndroidTunnel.UpdateAutomaticConnection(settings);
+        }));
+        content.Children.Add(Action(T("Open Accessibility settings", "باز کردن تنظیمات دسترسی‌پذیری"), () =>
+        {
+            using var intent = new global::Android.Content.Intent(global::Android.Provider.Settings.ActionAccessibilitySettings);
+            Platform.CurrentActivity?.StartActivity(intent);
+            return Task.CompletedTask;
+        }));
+        content.Children.Add(Text(T("Connect once to grant VPN permission, then enable AirFilter in Accessibility settings.",
+            "یک بار دستی وصل شو تا مجوز VPN را بدهی. بعد AirFilter را در تنظیمات دسترسی‌پذیری فعال کن."), Quiet, 12));
+#else
         content.Children.Add(Text(T("Keep AirFilter open. VLESS, VMess, and WireGuard require administrator permission.",
             "AirFilter را باز نگه دار. VLESS، VMess و WireGuard به دسترسی مدیر نیاز دارند."), Quiet, 12));
+#endif
         return content;
     }
 
@@ -296,6 +407,7 @@ public partial class MainPage : ContentPage
         }
     }
 
+#if !ANDROID
     private async Task PickAppAsync(List<string> list)
     {
         var chosen = await FilePicker.Default.PickAsync(new PickOptions { PickerTitle = T("Choose a Windows app (.exe)", "انتخاب برنامهٔ ویندوز") });
@@ -309,10 +421,15 @@ public partial class MainPage : ContentPage
         settings.Save(settingsFile);
         BuildPage();
     }
+#endif
 
     private async void MonitorApps(object? sender, EventArgs e)
     {
+#if ANDROID
+        if (connected && !vpn.IsConnected && transition is null) AndroidTunnel.RecordUnexpectedStop();
+#endif
         if (connected != vpn.IsConnected) RefreshConnection();
+#if WINDOWS
         var profile = settings.Profiles.Find(item => item.Id == settings.DefaultProfile);
         if (closing || busy || profile is null || settings.TriggerApps.Count == 0 ||
             (!WindowsVpn.IsNative(profile) && !SingBox.IsAdministrator())) return;
@@ -335,30 +452,21 @@ public partial class MainPage : ContentPage
         runningTriggerApps.UnionWith(current);
         if (newlyOpened && !vpn.IsConnected)
             await WithProgressAsync(() => StartVpnAsync(profile));
+#else
+        await Task.CompletedTask;
+#endif
     }
 
     private async Task ConnectAsync()
     {
         if (vpn.IsConnected) { await StopVpnAsync(); return; }
         if (Selected is not { } profile) return;
+#if !ANDROID
         if (!OperatingSystem.IsWindows()) throw new NotSupportedException("The VPN connection is currently available on Windows.");
         if (SingBox.HasOtherVpnRoute())
             throw new InvalidOperationException(T("Another VPN is active. Disconnect it before connecting AirFilter.",
                 "یک VPN دیگر فعال است. برای اتصال AirFilter ابتدا آن را قطع کن."));
-        if (!WindowsVpn.IsNative(profile) && !SingBox.IsAdministrator())
-        {
-            Save();
-            transition = TurbinePhase.Connecting;
-            RefreshConnection();
-            try { await SingBox.RelaunchElevatedAsync(); }
-            catch (Win32Exception error) when (error.NativeErrorCode == 1223)
-            {
-                throw new InvalidOperationException(T("Windows administrator approval was canceled.", "تأیید دسترسی مدیر ویندوز لغو شد."), error);
-            }
-            if (ExitRequested is { } exit) _ = exit();
-            else Application.Current?.Quit();
-            return;
-        }
+#endif
         await StartVpnAsync(profile);
     }
 
@@ -397,7 +505,11 @@ public partial class MainPage : ContentPage
     {
         transition = TurbinePhase.Connecting;
         RefreshConnection();
-        await vpn.StartAsync(profile, settings.DirectApps, settings.DirectIps);
+        try { await vpn.StartAsync(profile, settings.DirectApps, settings.DirectIps); }
+        catch (Win32Exception error) when (error.NativeErrorCode == 1223)
+        {
+            throw new InvalidOperationException(T("Windows administrator approval was canceled.", "تأیید دسترسی مدیر ویندوز لغو شد."), error);
+        }
         activeProfile = profile;
         settings.Selected = profile.Id;
         Save();
@@ -437,9 +549,10 @@ public partial class MainPage : ContentPage
         });
     }
 
-    private async Task ImportAsync(string source)
+    private async Task ImportAsync(string source, string? name = null)
     {
         var profiles = Profiles.Import(source);
+        if (profiles.Length == 1 && !string.IsNullOrWhiteSpace(name)) profiles[0] = profiles[0] with { Name = name };
         foreach (var profile in profiles) await vpn.ValidateAsync(profile);
         settings.Profiles.AddRange(profiles);
         settings.Selected ??= profiles[0].Id;
@@ -495,7 +608,7 @@ public partial class MainPage : ContentPage
                 "تست تأخیر به کانفیگ VLESS، VMess یا WireGuard نیاز دارد.");
             return;
         }
-        var otherVpn = SingBox.HasOtherVpnRoute();
+        var otherVpn = OperatingSystem.IsWindows() && SingBox.HasOtherVpnRoute();
         foreach (var profile in snapshot)
         {
             feedback.Text = T("Testing ", "در حال آزمایش ") + profile.Name;
@@ -580,6 +693,9 @@ public partial class MainPage : ContentPage
 
     private void Save()
     {
+#if ANDROID
+        AndroidTunnel.UpdateAutomaticConnection(settings);
+#endif
         settings.Save(settingsFile);
         RefreshProfiles();
         RefreshConnection();
@@ -606,6 +722,7 @@ public partial class MainPage : ContentPage
     private void RefreshConnection()
     {
         connected = vpn.IsConnected;
+        currentProfile.Text = (activeProfile ?? Selected)?.Name ?? T("No profile selected", "کانفیگی انتخاب نشده");
         if (!connected && transition is null) activeProfile = null;
         var phase = transition ?? (connected ? TurbinePhase.Connected : TurbinePhase.Disconnected);
         SetPhase(phase);
@@ -619,8 +736,17 @@ public partial class MainPage : ContentPage
         };
         connect.Text = connected ? T("Disconnect", "قطع اتصال") : T("Connect", "اتصال");
         connect.IsEnabled = !busy && (connected || Selected is not null);
+#if ANDROID
+        SemanticProperties.SetDescription(connect, connect.Text);
+#else
         SemanticProperties.SetDescription(turbine, connect.Text);
+#endif
+#if WINDOWS
+        activity.Drawable ??= loadingRing;
+        SemanticProperties.SetDescription(activity, T("Operation in progress", "در حال انجام عملیات"));
+#else
         activity.IsRunning = busy;
+#endif
         activity.IsVisible = busy;
         UpdateSpeedText();
     }
@@ -640,11 +766,21 @@ public partial class MainPage : ContentPage
                 var now = Stopwatch.GetTimestamp();
                 var elapsed = (float)Math.Min(.05, Stopwatch.GetElapsedTime(animationTime, now).TotalSeconds);
                 animationTime = now;
-                if (!rotor.Advance(elapsed, AnimationsEnabled())) animation.Stop();
+                var motionEnabled = AnimationsEnabled();
+                var animating = rotor.Advance(elapsed, motionEnabled);
+#if WINDOWS
+                if (busy && motionEnabled)
+                {
+                    loadingRing.Advance(elapsed);
+                    activity.Invalidate();
+                    animating = true;
+                }
+#endif
+                if (!animating) animation.Stop();
                 turbine.Invalidate();
             };
         }
-        if (!animation.IsRunning && (changed || phase == TurbinePhase.Connected || phase == TurbinePhase.Connecting))
+        if (!animation.IsRunning && (busy || changed || phase == TurbinePhase.Connected || phase == TurbinePhase.Connecting))
         {
             animationTime = Stopwatch.GetTimestamp();
             animation.Start();
@@ -671,7 +807,7 @@ public partial class MainPage : ContentPage
 
     private void UpdateSpeedText()
     {
-        speed.IsVisible = vpn.IsConnected;
+        speed.IsVisible = !OperatingSystem.IsAndroid() && vpn.IsConnected;
         speed.Text = TraySpeed;
         TrayStateChanged?.Invoke();
     }
