@@ -124,6 +124,26 @@ static class Profiles
         var useVpnDns = android || tunnelDns;
         if (useVpnDns && wireGuardDns.Length == 0)
             dnsServers.Add(new JsonObject { ["type"] = "https", ["tag"] = "vpn-dns", ["server"] = "1.1.1.1", ["detour"] = "vpn" });
+        if (endpoint && proxyPort is not null && !android)
+        {
+            if (server["address"] is not JsonArray addresses || addresses.Count == 0)
+                throw new FormatException("WireGuard needs an interface address.");
+            var allowed = Endpoint(server)["allowed_ips"] as JsonArray;
+            var ipv4 = addresses.Any(address => address?.ToString().Contains(':') == false);
+            var ipv6 = addresses.Any(address => address?.ToString().Contains(':') == true);
+            if (allowed?.Any(prefix => prefix?.ToString() == "0.0.0.0/0") == true &&
+                allowed.Any(prefix => prefix?.ToString() == "::/0") == false)
+                ipv6 = false;
+            if (allowed?.Any(prefix => prefix?.ToString() == "::/0") == true &&
+                allowed.Any(prefix => prefix?.ToString() == "0.0.0.0/0") == false)
+                ipv4 = false;
+            // Mixed-proxy requests arrive as hostnames, unlike traffic from the Windows TUN.
+            rules.Add(new JsonObject
+            {
+                ["action"] = "resolve", ["server"] = wireGuardDns.Length > 0 ? "wg-dns-0" : "system",
+                ["strategy"] = !ipv4 ? "ipv6_only" : ipv6 ? "prefer_ipv4" : "ipv4_only",
+            });
+        }
         var result = new JsonObject
         {
             ["log"] = new JsonObject { ["level"] = "warn" },
@@ -139,7 +159,7 @@ static class Profiles
             ["outbounds"] = outbounds,
             ["route"] = new JsonObject
             {
-                ["rules"] = rules, ["auto_detect_interface"] = true,
+                ["rules"] = rules, ["auto_detect_interface"] = !endpoint || proxyPort is null || android,
                 ["default_domain_resolver"] = "system", ["final"] = "vpn",
             },
         };

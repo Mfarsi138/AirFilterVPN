@@ -10,8 +10,8 @@
     <Nullable>enable</Nullable>
     <ApplicationTitle>AirFilter</ApplicationTitle>
     <ApplicationId>dev.airfilter.desktop</ApplicationId>
-    <ApplicationDisplayVersion>0.3.8</ApplicationDisplayVersion>
-    <ApplicationVersion>13</ApplicationVersion>
+    <ApplicationDisplayVersion>0.3.10</ApplicationDisplayVersion>
+    <ApplicationVersion>15</ApplicationVersion>
     <SatelliteResourceLanguages>en;en-US;en-GB;fa;fa-IR</SatelliteResourceLanguages>
     <WindowsPackageType>None</WindowsPackageType>
     <SupportedOSPlatformVersion Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'windows'">10.0.19041.0</SupportedOSPlatformVersion>

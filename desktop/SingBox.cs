@@ -227,19 +227,36 @@ sealed class SingBox
             {
                 Proxy = new WebProxy(IPAddress.Loopback.ToString(), port), AllowAutoRedirect = false,
             };
-            using var client = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(4) };
-            foreach (var url in new[] { "https://www.gstatic.com/generate_204", "https://cp.cloudflare.com/generate_204" })
+            using var client = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(8) };
+            using var stop = new CancellationTokenSource();
+            var requests = new[]
+            {
+                "https://www.gstatic.com/generate_204", "https://cp.cloudflare.com/generate_204",
+                "https://www.youtube.com/generate_204",
+            }.Select(MeasureAsync).ToList();
+            while (requests.Count > 0)
+            {
+                var finished = await Task.WhenAny(requests);
+                requests.Remove(finished);
+                if (await finished is not int milliseconds) continue;
+                stop.Cancel();
+                await Task.WhenAll(requests);
+                return milliseconds;
+            }
+            throw new ProbeUnreachableException("The server did not reach any HTTPS test endpoint.");
+
+            async Task<int?> MeasureAsync(string url)
             {
                 var elapsed = Stopwatch.StartNew();
                 try
                 {
-                    using var response = await client.GetAsync(url, HttpCompletionOption.ResponseHeadersRead);
+                    using var response = await client.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, stop.Token);
                     if (response.StatusCode == HttpStatusCode.NoContent)
                         return Math.Max(1, (int)elapsed.ElapsedMilliseconds);
                 }
-                catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException) { }
+                catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException) { }
+                return null;
             }
-            throw new ProbeUnreachableException("The server did not reach either HTTPS test endpoint.");
         }
         finally
         {
@@ -326,28 +343,26 @@ sealed class SingBox
         using (process)
         {
             if (process.HasExited) return;
-            if (graceful && OperatingSystem.IsWindows() && RequestConsoleStop((uint)process.Id))
-            {
-                using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(3));
-                try { await process.WaitForExitAsync(timeout.Token); }
-                catch (OperationCanceledException) { }
-            }
+            if (graceful && OperatingSystem.IsWindows()) await RequestConsoleStopAsync(process);
             if (!process.HasExited) process.Kill();
             await process.WaitForExitAsync();
         }
     }
 
-    private static bool RequestConsoleStop(uint processId)
+    private static async Task RequestConsoleStopAsync(Process process)
     {
         const int standardInput = -10, standardOutput = -11, standardError = -12;
         var input = GetStdHandle(standardInput);
         var output = GetStdHandle(standardOutput);
         var error = GetStdHandle(standardError);
-        if (!AttachConsole(processId)) return false;
+        if (!AttachConsole((uint)process.Id)) return;
         try
         {
-            if (!SetConsoleCtrlHandler(IntPtr.Zero, true)) return false;
-            return GenerateConsoleCtrlEvent(0, 0);
+            if (!SetConsoleCtrlHandler(IntPtr.Zero, true) || !GenerateConsoleCtrlEvent(0, 0)) return;
+            // The console event is asynchronous. Keep ignoring it until the engine exits.
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(3));
+            try { await process.WaitForExitAsync(timeout.Token); }
+            catch (OperationCanceledException) { }
         }
         finally
         {

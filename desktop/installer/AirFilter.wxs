@@ -3,7 +3,7 @@
      xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui">
   <Package Name="AirFilter"
            Manufacturer="AirFilter"
-           Version="0.3.8"
+           Version="0.3.10"
            UpgradeCode="25DF8C10-C0D9-464D-998C-FC897FC80A38"
            Scope="perMachine">
     <MajorUpgrade DowngradeErrorMessage="A newer version of AirFilter is already installed." />

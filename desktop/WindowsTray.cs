@@ -1,5 +1,6 @@
 #if WINDOWS
 using Microsoft.UI.Windowing;
+using System.Runtime.InteropServices;
 using Forms = System.Windows.Forms;
 
 namespace AirFilter;
@@ -84,10 +85,12 @@ sealed class WindowsTray : IDisposable
         disconnect.Enabled = connected && !page.TrayIsBusy;
         if (connectedIcon != connected)
         {
-            window.SetIcon(connected ? icons.ConnectedPath : Path.Combine(AppContext.BaseDirectory, "airfilter.ico"));
             icon.Icon = connected ? icons.Connected : icons.Disconnected;
             connectedIcon = connected;
+            try { window.SetIcon(connected ? icons.ConnectedPath : Path.Combine(AppContext.BaseDirectory, "airfilter.ico")); }
+            catch (COMException) { }
         }
     }
+
 }
 #endif

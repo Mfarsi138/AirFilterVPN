@@ -53,6 +53,9 @@ public partial class MainPage : ContentPage
     private readonly Label feedback = new() { FontSize = 13, TextColor = Quiet, HorizontalTextAlignment = TextAlignment.Center };
     private readonly Label speed = new() { FontSize = 13, TextColor = Quiet, HorizontalTextAlignment = TextAlignment.Center };
     private Button connect = null!;
+#if WINDOWS
+    private Button power = null!;
+#endif
     private VerticalStackLayout tools = null!;
     private IDispatcherTimer? monitor;
     private IDispatcherTimer? trafficTimer;
@@ -138,11 +141,11 @@ public partial class MainPage : ContentPage
     private Profile? Selected => settings.Profiles.Find(profile => profile.Id == settings.Selected);
     internal string T(string english, string persian) => settings.Persian ? persian : english;
     internal bool IsPersian => settings.Persian;
-    internal bool TrayIsConnected => vpn.IsConnected;
+    internal bool TrayIsConnected => connected;
     internal bool TrayIsBusy => busy;
     internal IReadOnlyList<Profile> TrayProfiles => settings.Profiles;
     internal string? TrayProfileId => activeProfile?.Id ?? settings.Selected;
-    internal string TraySpeed => !vpn.IsConnected ? T("Disconnected", "قطع")
+    internal string TraySpeed => !connected ? T("Disconnected", "قطع")
         : rates is { } sample ? $"↓ {FormatRate(sample.Download)}   ↑ {FormatRate(sample.Upload)}"
         : T("Measuring speed…", "در حال اندازه‌گیری سرعت…");
     internal event Action? TrayStateChanged;
@@ -154,7 +157,7 @@ public partial class MainPage : ContentPage
         else SetPhase(rotor.Phase);
     }
 
-    internal Task DisconnectFromTrayAsync() => vpn.IsConnected ? WithProgressAsync(StopVpnAsync) : Task.CompletedTask;
+    internal Task DisconnectFromTrayAsync() => connected ? WithProgressAsync(StopVpnAsync) : Task.CompletedTask;
 
     private void BuildPage()
     {
@@ -180,15 +183,31 @@ public partial class MainPage : ContentPage
         var connection = new VerticalStackLayout { Spacing = 9, HorizontalOptions = LayoutOptions.Fill, VerticalOptions = LayoutOptions.Center };
         connect = Action("", () => WithProgressAsync(ConnectAsync), primary: true);
         var picture = new ContentView { Content = turbine, HorizontalOptions = LayoutOptions.Center };
-#if ANDROID
-        connect.BackgroundColor = Colors.Transparent;
-        connect.TextColor = Colors.Transparent;
-        connect.BorderWidth = 0;
-        connect.Padding = 0;
-        connect.CornerRadius = 89;
+#if ANDROID || WINDOWS
+#if WINDOWS
+        power = Action("", () => WithProgressAsync(ConnectAsync), primary: true);
+        power.HandlerChanged += (_, _) =>
+        {
+            if (power.Handler?.PlatformView is not Microsoft.UI.Xaml.Controls.Button native) return;
+            var clear = new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.Transparent);
+            native.Resources["ButtonBackgroundPointerOver"] = clear;
+            native.Resources["ButtonBackgroundPressed"] = clear;
+            native.Resources["ButtonBorderBrushPointerOver"] = clear;
+            native.Resources["ButtonBorderBrushPressed"] = clear;
+        };
+        var turbineButton = power;
+        turbine.InputTransparent = true;
+#else
+        var turbineButton = connect;
+#endif
+        turbineButton.BackgroundColor = Colors.Transparent;
+        turbineButton.TextColor = Colors.Transparent;
+        turbineButton.BorderWidth = 0;
+        turbineButton.Padding = 0;
+        turbineButton.CornerRadius = 89;
         var turbineControl = new Grid { WidthRequest = 178, HeightRequest = 178, HorizontalOptions = LayoutOptions.Center };
         turbineControl.Add(picture);
-        turbineControl.Add(connect);
+        turbineControl.Add(turbineButton);
         connection.Children.Add(turbineControl);
 #else
         var tap = new TapGestureRecognizer();
@@ -425,6 +444,9 @@ public partial class MainPage : ContentPage
 
     private async void MonitorApps(object? sender, EventArgs e)
     {
+#if WINDOWS
+        if (transition is not null) return;
+#endif
 #if ANDROID
         if (connected && !vpn.IsConnected && transition is null) AndroidTunnel.RecordUnexpectedStop();
 #endif
@@ -463,7 +485,7 @@ public partial class MainPage : ContentPage
         if (Selected is not { } profile) return;
 #if !ANDROID
         if (!OperatingSystem.IsWindows()) throw new NotSupportedException("The VPN connection is currently available on Windows.");
-        if (SingBox.HasOtherVpnRoute())
+        if (await Task.Run(SingBox.HasOtherVpnRoute))
             throw new InvalidOperationException(T("Another VPN is active. Disconnect it before connecting AirFilter.",
                 "یک VPN دیگر فعال است. برای اتصال AirFilter ابتدا آن را قطع کن."));
 #endif
@@ -505,7 +527,14 @@ public partial class MainPage : ContentPage
     {
         transition = TurbinePhase.Connecting;
         RefreshConnection();
-        try { await vpn.StartAsync(profile, settings.DirectApps, settings.DirectIps); }
+        try
+        {
+#if WINDOWS
+            await Task.Run(() => vpn.StartAsync(profile, settings.DirectApps, settings.DirectIps));
+#else
+            await vpn.StartAsync(profile, settings.DirectApps, settings.DirectIps);
+#endif
+        }
         catch (Win32Exception error) when (error.NativeErrorCode == 1223)
         {
             throw new InvalidOperationException(T("Windows administrator approval was canceled.", "تأیید دسترسی مدیر ویندوز لغو شد."), error);
@@ -519,7 +548,11 @@ public partial class MainPage : ContentPage
     {
         transition = TurbinePhase.Disconnecting;
         RefreshConnection();
+#if WINDOWS
+        await Task.Run(vpn.StopAsync);
+#else
         await vpn.StopAsync();
+#endif
         activeProfile = null;
         previousTraffic = null;
         rates = null;
@@ -609,13 +642,15 @@ public partial class MainPage : ContentPage
             return;
         }
         var otherVpn = OperatingSystem.IsWindows() && SingBox.HasOtherVpnRoute();
+        results.Clear();
+        RefreshProfiles();
         foreach (var profile in snapshot)
         {
             feedback.Text = T("Testing ", "در حال آزمایش ") + profile.Name;
             try { results[profile.Id] = new(await vpn.ProbeAsync(profile), null, false); }
             catch (ProbeUnreachableException)
             {
-                results[profile.Id] = new(null, T("Neither HTTPS test endpoint responded.", "هیچ‌کدام از مقصدهای تست HTTPS پاسخ ندادند."), !otherVpn);
+                results[profile.Id] = new(null, T("No HTTPS test endpoint responded.", "هیچ‌کدام از مقصدهای تست HTTPS پاسخ ندادند."), !otherVpn);
             }
             catch (Exception ex) when (ex is IOException or InvalidOperationException or FormatException or Win32Exception)
             {
@@ -738,6 +773,9 @@ public partial class MainPage : ContentPage
         connect.IsEnabled = !busy && (connected || Selected is not null);
 #if ANDROID
         SemanticProperties.SetDescription(connect, connect.Text);
+#elif WINDOWS
+        power.IsVisible = connect.IsEnabled;
+        SemanticProperties.SetDescription(power, connect.Text);
 #else
         SemanticProperties.SetDescription(turbine, connect.Text);
 #endif
@@ -799,6 +837,9 @@ public partial class MainPage : ContentPage
 
     private void UpdateTraffic()
     {
+#if WINDOWS
+        if (transition is not null) return;
+#endif
         if (connected != vpn.IsConnected) RefreshConnection();
         var sample = vpn.GetTraffic();
         rates = sample is { } now && previousTraffic is { } previous ? now.RatesSince(previous) : null;
@@ -808,7 +849,7 @@ public partial class MainPage : ContentPage
 
     private void UpdateSpeedText()
     {
-        speed.IsVisible = !OperatingSystem.IsAndroid() && vpn.IsConnected;
+        speed.IsVisible = !OperatingSystem.IsAndroid() && connected;
         speed.Text = TraySpeed;
         TrayStateChanged?.Invoke();
     }
