@@ -2,6 +2,8 @@
 using Drawing = System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
+using LineCap = System.Drawing.Drawing2D.LineCap;
+using LinearGradientBrush = System.Drawing.Drawing2D.LinearGradientBrush;
 
 namespace AirFilter;
 
@@ -10,7 +12,7 @@ sealed class WindowsConnectionIcons : IDisposable
     public WindowsConnectionIcons(string directory)
     {
         Directory.CreateDirectory(directory);
-        DisconnectedPath = CreateIcon(directory, "idle", Drawing.Color.FromArgb(111, 145, 172));
+        DisconnectedPath = CreateIcon(directory, "idle", Drawing.Color.FromArgb(132, 212, 244));
         ConnectedPath = CreateIcon(directory, "connected", Drawing.Color.FromArgb(118, 223, 210));
         Disconnected = new Drawing.Icon(DisconnectedPath);
         Connected = new Drawing.Icon(ConnectedPath);
@@ -29,30 +31,10 @@ sealed class WindowsConnectionIcons : IDisposable
 
     private static string CreateIcon(string directory, string state, Drawing.Color signal)
     {
-        var path = Path.Combine(directory, $"airfilter-{state}-v1.ico");
+        var path = Path.Combine(directory, $"airfilter-{state}-v2.ico");
         if (File.Exists(path)) return path;
-        const int size = 64;
-        using var bitmap = new Drawing.Bitmap(size, size, PixelFormat.Format32bppArgb);
-        using (var graphics = Drawing.Graphics.FromImage(bitmap))
-        {
-            graphics.SmoothingMode = SmoothingMode.AntiAlias;
-            using var baseFill = new Drawing.SolidBrush(Drawing.Color.FromArgb(16, 30, 45));
-            using var rim = new Drawing.Pen(signal, 6);
-            using var fan = new Drawing.SolidBrush(Drawing.Color.FromArgb(169, 191, 208));
-            graphics.FillEllipse(baseFill, 3, 3, 58, 58);
-            graphics.DrawEllipse(rim, 5, 5, 54, 54);
-            for (var index = 0; index < 8; index++)
-            {
-                var heading = index * MathF.Tau / 8;
-                Drawing.PointF At(float angle, float radius) =>
-                    new(32 + MathF.Cos(angle) * radius, 32 + MathF.Sin(angle) * radius);
-                graphics.FillPolygon(fan, [At(heading, 6), At(heading + .75f, 20), At(heading + .27f, 21)]);
-            }
-            using var center = new Drawing.SolidBrush(signal);
-            graphics.FillEllipse(center, 26, 26, 12, 12);
-        }
-        using var png = new MemoryStream();
-        bitmap.Save(png, System.Drawing.Imaging.ImageFormat.Png);
+        int[] sizes = [16, 20, 24, 32, 40, 48, 64, 128, 256];
+        var frames = sizes.Select(size => RenderIconFrame(size, signal)).ToArray();
         var temporary = Path.Combine(directory, $"{Guid.NewGuid():N}.ico");
         try
         {
@@ -60,20 +42,68 @@ sealed class WindowsConnectionIcons : IDisposable
             {
                 writer.Write((ushort)0);
                 writer.Write((ushort)1);
-                writer.Write((ushort)1);
-                writer.Write((byte)size);
-                writer.Write((byte)size);
-                writer.Write((ushort)0);
-                writer.Write((ushort)1);
-                writer.Write((ushort)32);
-                writer.Write((int)png.Length);
-                writer.Write(22);
-                writer.Write(png.ToArray());
+                writer.Write((ushort)sizes.Length);
+                var offset = 6 + 16 * sizes.Length;
+                for (var index = 0; index < sizes.Length; index++)
+                {
+                    var dimension = sizes[index] == 256 ? (byte)0 : (byte)sizes[index];
+                    writer.Write(dimension);
+                    writer.Write(dimension);
+                    writer.Write((ushort)0);
+                    writer.Write((ushort)1);
+                    writer.Write((ushort)32);
+                    writer.Write(frames[index].Length);
+                    writer.Write(offset);
+                    offset += frames[index].Length;
+                }
+                foreach (var frame in frames) writer.Write(frame);
             }
             File.Move(temporary, path, overwrite: true);
         }
         finally { File.Delete(temporary); }
         return path;
+    }
+
+    private static byte[] RenderIconFrame(int size, Drawing.Color signal)
+    {
+        using var bitmap = new Drawing.Bitmap(size, size, PixelFormat.Format32bppArgb);
+        using (var graphics = Drawing.Graphics.FromImage(bitmap))
+        {
+            graphics.SmoothingMode = SmoothingMode.AntiAlias;
+            graphics.ScaleTransform(size / 108f, size / 108f);
+            using var shell = new LinearGradientBrush(new Drawing.Rectangle(2, 2, 104, 104),
+                Drawing.Color.FromArgb(111, 145, 172), Drawing.Color.FromArgb(12, 27, 44), 65f);
+            using var well = new Drawing.SolidBrush(Drawing.Color.FromArgb(7, 21, 35));
+            using var rim = new Drawing.Pen(signal, 3.5f) { StartCap = LineCap.Round, EndCap = LineCap.Round };
+            using var steel = new Drawing.SolidBrush(Drawing.Color.FromArgb(134, 165, 187));
+            using var silver = new Drawing.SolidBrush(Drawing.Color.FromArgb(183, 202, 215));
+            graphics.FillEllipse(shell, 2, 2, 104, 104);
+            graphics.FillEllipse(well, 10, 10, 88, 88);
+            graphics.DrawArc(rim, 6, 6, 96, 96, -134, 88);
+
+            var bladeCount = size < 32 ? 8 : 16;
+            using var blade = new GraphicsPath();
+            // Widen the original Android blade for tiny taskbar and tray icons.
+            blade.AddBezier(58.8f, 46.32f, 59.76f, 34.8f, 69.36f, 19.92f, 73.2f, 17.04f);
+            blade.AddBezier(73.2f, 17.04f, 65.04f, 12.72f, 58.8f, 12.72f, size < 32 ? 44f : 53.04f, 15.6f);
+            blade.AddBezier(size < 32 ? 44f : 53.04f, 15.6f, 45.84f, 24.72f, 43.92f, 38.16f, 50.16f, 45.84f);
+            blade.CloseFigure();
+            using var rotate = new Matrix();
+            rotate.RotateAt(360f / bladeCount, new Drawing.PointF(54, 54));
+            for (var index = 0; index < bladeCount; index++)
+            {
+                graphics.FillPath(index % 2 == 0 ? steel : silver, blade);
+                blade.Transform(rotate);
+            }
+
+            graphics.FillEllipse(well, 39, 39, 30, 30);
+            rim.Width = 4;
+            graphics.DrawArc(rim, 45, 45, 18, 18, -48, 276);
+            graphics.DrawLine(rim, 54, 43, 54, 52);
+        }
+        using var png = new MemoryStream();
+        bitmap.Save(png, System.Drawing.Imaging.ImageFormat.Png);
+        return png.ToArray();
     }
 }
 #endif

@@ -744,10 +744,11 @@ public partial class MainPage : ContentPage
 #if WINDOWS
         activity.Drawable ??= loadingRing;
         SemanticProperties.SetDescription(activity, T("Operation in progress", "در حال انجام عملیات"));
+        activity.IsVisible = busy && phase != TurbinePhase.Connecting;
 #else
         activity.IsRunning = busy;
-#endif
         activity.IsVisible = busy;
+#endif
         UpdateSpeedText();
     }
 
@@ -769,7 +770,7 @@ public partial class MainPage : ContentPage
                 var motionEnabled = AnimationsEnabled();
                 var animating = rotor.Advance(elapsed, motionEnabled);
 #if WINDOWS
-                if (busy && motionEnabled)
+                if (activity.IsVisible && motionEnabled)
                 {
                     loadingRing.Advance(elapsed);
                     activity.Invalidate();

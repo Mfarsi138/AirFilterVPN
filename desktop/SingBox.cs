@@ -70,18 +70,26 @@ sealed class SingBox
         {
             await CheckAsync(file);
             process = Start("run", file, hiddenConsole: true);
+            var adapterReady = false;
             for (var attempt = 0; attempt < 48; attempt++)
             {
                 if (process.HasExited) throw new InvalidOperationException(await GetErrorAsync(process));
-                if (TunnelAdapter() is not null)
+                if (TunnelAdapter() is { } adapter)
                 {
-                    tunnel = process;
-                    tunnelConfig = file;
-                    return;
+                    adapterReady = true;
+                    if (UsesInternetRoute(adapter, InternetRouteIndexes()))
+                    {
+                        DnsFlushResolverCache();
+                        tunnel = process;
+                        tunnelConfig = file;
+                        return;
+                    }
                 }
                 await Task.Delay(250);
             }
-            throw new InvalidOperationException("Windows did not bring the AirFilter adapter online.");
+            throw new InvalidOperationException(adapterReady
+                ? "The AirFilter adapter started, but Windows did not route internet traffic through it. Disconnect other VPNs and retry."
+                : "Windows did not bring the AirFilter adapter online.");
         }
         catch
         {
@@ -107,7 +115,11 @@ sealed class SingBox
         tunnelConfig = null;
         try
         {
-            if (process is not null) await EndAsync(process, graceful: true);
+            if (process is not null)
+            {
+                await EndAsync(process, graceful: true);
+                DnsFlushResolverCache();
+            }
         }
         finally
         {
@@ -147,28 +159,39 @@ sealed class SingBox
     public static bool HasOtherVpnRoute()
     {
         if (!OperatingSystem.IsWindows()) return false;
+        var routeIndexes = InternetRouteIndexes();
+        return NetworkInterface.GetAllNetworkInterfaces().Any(adapter =>
+            adapter.OperationalStatus == OperationalStatus.Up &&
+            !adapter.Name.Equals("AirFilter", StringComparison.OrdinalIgnoreCase) &&
+            IsVpnAdapter(adapter) &&
+            UsesInternetRoute(adapter, routeIndexes));
+    }
+
+    private static bool IsVpnAdapter(NetworkInterface adapter) =>
+        adapter.NetworkInterfaceType == NetworkInterfaceType.Tunnel ||
+        new[] { "WireGuard", "Wintun", "Tailscale", "OpenVPN", "TAP-Windows", " Tunnel" }
+            .Any(name => adapter.Description.Contains(name, StringComparison.OrdinalIgnoreCase));
+
+    private static bool UsesInternetRoute(NetworkInterface adapter, HashSet<uint> routeIndexes)
+    {
+        try
+        {
+            return adapter.GetIPProperties().GetIPv4Properties() is { } ipv4 && routeIndexes.Contains((uint)ipv4.Index);
+        }
+        catch (NetworkInformationException) { return false; }
+    }
+
+    private static HashSet<uint> InternetRouteIndexes()
+    {
         var routeIndexes = new HashSet<uint>();
         foreach (var address in new[] { "1.1.1.1", "208.67.222.222" })
         {
             if (GetBestInterface(BitConverter.ToUInt32(IPAddress.Parse(address).GetAddressBytes()), out var index) == 0)
                 routeIndexes.Add(index);
         }
-        foreach (var adapter in NetworkInterface.GetAllNetworkInterfaces())
-        {
-            if (adapter.OperationalStatus != OperationalStatus.Up ||
-                adapter.Name.Equals("AirFilter", StringComparison.OrdinalIgnoreCase)) continue;
-            var description = adapter.Description;
-            if (!new[] { "WireGuard", "Wintun", "Tailscale", "OpenVPN", "TAP-Windows" }
-                    .Any(name => description.Contains(name, StringComparison.OrdinalIgnoreCase))) continue;
-            try
-            {
-                if (adapter.GetIPProperties().GetIPv4Properties() is { } ipv4 && routeIndexes.Contains((uint)ipv4.Index))
-                    return true;
-            }
-            catch (NetworkInformationException) { }
-        }
-        return false;
+        return routeIndexes;
     }
+
 
     public async Task ValidateAsync(Profile profile)
     {
@@ -348,7 +371,7 @@ sealed class SingBox
         var directory = Path.Combine(FileSystem.Current.AppDataDirectory, "session");
         Directory.CreateDirectory(directory);
         var path = Path.Combine(directory, $"{Guid.NewGuid():N}.json");
-        File.WriteAllText(path, Profiles.Config(profile, bypass, port, directIps).ToJsonString());
+        File.WriteAllText(path, Profiles.Config(profile, bypass, port, directIps, tunnelDns: port is null).ToJsonString());
         return path;
     }
 
@@ -358,6 +381,7 @@ sealed class SingBox
     [DllImport("kernel32.dll", SetLastError = true)] private static extern bool SetStdHandle(int standardHandle, IntPtr handle);
     [DllImport("kernel32.dll")] private static extern bool SetConsoleCtrlHandler(IntPtr handler, bool add);
     [DllImport("kernel32.dll")] private static extern bool GenerateConsoleCtrlEvent(uint ctrlEvent, uint processGroupId);
+    [DllImport("dnsapi.dll")] private static extern bool DnsFlushResolverCache();
     [DllImport("iphlpapi.dll")] private static extern uint GetBestInterface(uint destination, out uint index);
 }
 

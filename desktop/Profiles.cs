@@ -95,7 +95,7 @@ static class Profiles
     }
 
     public static JsonObject Config(Profile profile, IReadOnlyList<string> bypass, int? proxyPort = null,
-        IReadOnlyList<string>? directIps = null, bool android = false)
+        IReadOnlyList<string>? directIps = null, bool android = false, bool tunnelDns = false)
     {
         var server = JsonNode.Parse(profile.ServerJson)!.AsObject();
         var wireGuardDns = server["airfilter_dns"] is JsonArray configuredDns
@@ -121,12 +121,13 @@ static class Profiles
         var dnsServers = new JsonArray(new JsonObject { ["type"] = "local", ["tag"] = "system" });
         for (var index = 0; index < wireGuardDns.Length; index++)
             dnsServers.Add(new JsonObject { ["type"] = "udp", ["tag"] = $"wg-dns-{index}", ["server"] = wireGuardDns[index], ["detour"] = "vpn" });
-        if (android && wireGuardDns.Length == 0)
+        var useVpnDns = android || tunnelDns;
+        if (useVpnDns && wireGuardDns.Length == 0)
             dnsServers.Add(new JsonObject { ["type"] = "https", ["tag"] = "vpn-dns", ["server"] = "1.1.1.1", ["detour"] = "vpn" });
         var result = new JsonObject
         {
             ["log"] = new JsonObject { ["level"] = "warn" },
-            ["dns"] = new JsonObject { ["servers"] = dnsServers, ["final"] = wireGuardDns.Length > 0 ? "wg-dns-0" : android ? "vpn-dns" : "system" },
+            ["dns"] = new JsonObject { ["servers"] = dnsServers, ["final"] = wireGuardDns.Length > 0 ? "wg-dns-0" : useVpnDns ? "vpn-dns" : "system" },
             ["inbounds"] = proxyPort is int port
                 ? new JsonArray(new JsonObject { ["type"] = "mixed", ["listen"] = "127.0.0.1", ["listen_port"] = port })
                 : new JsonArray(new JsonObject
