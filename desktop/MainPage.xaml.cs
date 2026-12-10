@@ -186,15 +186,6 @@ public partial class MainPage : ContentPage
 #if ANDROID || WINDOWS
 #if WINDOWS
         power = Action("", () => WithProgressAsync(ConnectAsync), primary: true);
-        power.HandlerChanged += (_, _) =>
-        {
-            if (power.Handler?.PlatformView is not Microsoft.UI.Xaml.Controls.Button native) return;
-            var clear = new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.Transparent);
-            native.Resources["ButtonBackgroundPointerOver"] = clear;
-            native.Resources["ButtonBackgroundPressed"] = clear;
-            native.Resources["ButtonBorderBrushPointerOver"] = clear;
-            native.Resources["ButtonBorderBrushPressed"] = clear;
-        };
         var turbineButton = power;
         turbine.InputTransparent = true;
 #else
