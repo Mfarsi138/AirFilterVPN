@@ -1,8 +1,8 @@
 # AirFilter for Windows and Android (MAUI)
 
-AirFilter's .NET MAUI client ships a Windows x64 MSI and an Android ARM64 APK together in [GitHub Releases](https://github.com/Mfarsi138/AirFilterVPN/releases/latest). The APK requires Android 8.0 or later and installs separately from the [archived native Android client](https://github.com/Mfarsi138/AirFilterVPN/tree/archive/native-android).
+AirFilter is a simple, ad-free VPN client. Import a profile, select it, and tap the power button to connect. [GitHub Releases](https://github.com/Mfarsi138/AirFilterVPN/releases/latest) provides a Windows x64 MSI and an Android ARM64 APK for Android 8.0 or later.
 
-- Import VLESS, VMess, single-peer full-tunnel WireGuard, and compatible sing-box configurations. The Windows camera scanner reads supported configuration QR codes automatically.
+- Import VLESS, VMess, single-peer full-tunnel WireGuard, and compatible sing-box configurations from links, files, the clipboard, or QR codes. Test profile latency and share profiles via the clipboard or QR.
 - Open **App routing** to choose programs that connect directly. Set up automatic connection, IP exceptions, or the English/Persian interface in **Advanced settings**, where the app also displays its version and GitHub link. IP exceptions apply to VLESS, VMess, and WireGuard on the next connection.
 - Create L2TP/PPTP connections in Windows VPN settings, then add them from **+ → Windows VPN (L2TP / PPTP)**. Windows manages the credentials and routing for these connections.
 
