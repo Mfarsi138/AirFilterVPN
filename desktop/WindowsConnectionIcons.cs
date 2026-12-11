@@ -12,8 +12,8 @@ sealed class WindowsConnectionIcons : IDisposable
     public WindowsConnectionIcons(string directory)
     {
         Directory.CreateDirectory(directory);
-        DisconnectedPath = CreateIcon(directory, "idle", Drawing.Color.FromArgb(132, 212, 244));
-        ConnectedPath = CreateIcon(directory, "connected", Drawing.Color.FromArgb(118, 223, 210));
+        DisconnectedPath = CreateIcon(directory, "idle-v2", Drawing.Color.FromArgb(132, 212, 244));
+        ConnectedPath = CreateIcon(directory, "connected-v3", Drawing.Color.SpringGreen, connected: true);
         Disconnected = new Drawing.Icon(DisconnectedPath);
         Connected = new Drawing.Icon(ConnectedPath);
     }
@@ -29,12 +29,12 @@ sealed class WindowsConnectionIcons : IDisposable
         Connected.Dispose();
     }
 
-    private static string CreateIcon(string directory, string state, Drawing.Color signal)
+    private static string CreateIcon(string directory, string versionedState, Drawing.Color signal, bool connected = false)
     {
-        var path = Path.Combine(directory, $"airfilter-{state}-v2.ico");
+        var path = Path.Combine(directory, $"airfilter-{versionedState}.ico");
         if (File.Exists(path)) return path;
         int[] sizes = [16, 20, 24, 32, 40, 48, 64, 128, 256];
-        var frames = sizes.Select(size => RenderIconFrame(size, signal)).ToArray();
+        var frames = sizes.Select(size => RenderIconFrame(size, signal, connected)).ToArray();
         var temporary = Path.Combine(directory, $"{Guid.NewGuid():N}.ico");
         try
         {
@@ -64,7 +64,7 @@ sealed class WindowsConnectionIcons : IDisposable
         return path;
     }
 
-    private static byte[] RenderIconFrame(int size, Drawing.Color signal)
+    private static byte[] RenderIconFrame(int size, Drawing.Color signal, bool connected)
     {
         using var bitmap = new Drawing.Bitmap(size, size, PixelFormat.Format32bppArgb);
         using (var graphics = Drawing.Graphics.FromImage(bitmap))
@@ -79,7 +79,12 @@ sealed class WindowsConnectionIcons : IDisposable
             using var silver = new Drawing.SolidBrush(Drawing.Color.FromArgb(183, 202, 215));
             graphics.FillEllipse(shell, 2, 2, 104, 104);
             graphics.FillEllipse(well, 10, 10, 88, 88);
-            graphics.DrawArc(rim, 6, 6, 96, 96, -134, 88);
+            if (connected)
+            {
+                rim.Width = 6;
+                graphics.DrawEllipse(rim, 6, 6, 96, 96);
+            }
+            else graphics.DrawArc(rim, 6, 6, 96, 96, -134, 88);
 
             var bladeCount = size < 32 ? 8 : 16;
             using var blade = new GraphicsPath();

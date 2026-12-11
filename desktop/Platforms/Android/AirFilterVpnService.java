@@ -50,10 +50,10 @@ public class AirFilterVpnService extends VpnService implements PlatformInterface
     public static synchronized void initialize(Context context) throws Exception {
         if (initialized) return;
         SetupOptions options = new SetupOptions();
-        options.setBasePath(context.getFilesDir().getAbsolutePath());
         File working = context instanceof AirFilterProbeService
                 ? new File(context.getFilesDir(), "latency") : context.getFilesDir();
         if (!working.isDirectory() && !working.mkdirs()) throw new IOException("Cannot create the VPN working directory.");
+        options.setBasePath(working.getAbsolutePath());
         options.setWorkingPath(working.getAbsolutePath());
         options.setTempPath(context.getCacheDir().getAbsolutePath());
         // Match SFA's workaround for Go callbacks made from Android's native stack.
@@ -123,21 +123,21 @@ public class AirFilterVpnService extends VpnService implements PlatformInterface
         if (intent == null) { stopSelf(startId); return START_NOT_STICKY; }
         String config = intent.getStringExtra("config");
         String validation = intent.getStringExtra("validation");
+        String latency = intent.getStringExtra("latency");
+        if (validation == null && latency == null) { stopSelfResult(startId); return START_NOT_STICKY; }
+        File result = new File(getCacheDir(), validation != null ? "validation-" + validation : "latency-" + latency);
         worker.execute(() -> {
             try {
-                closeTunnel();
                 initialize(this);
                 if (validation != null) {
                     Libbox.checkConfig(config);
-                    writeResult(new File(getCacheDir(), "validation-" + validation), "ok");
-                    stopSelfResult(startId);
-                    return;
+                    writeResult(result, "ok");
+                } else {
+                    writeResult(result, Integer.toString(Libbox.simpleURLTest(config)));
                 }
-                server = new CommandServer(this, this);
-                server.start();
-                server.startOrReloadService(config, new OverrideOptions());
             } catch (Exception | LinkageError error) {
-                if (validation != null) writeResult(new File(getCacheDir(), "validation-" + validation), "error");
+                writeResult(result, "probe_unreachable".equals(error.getMessage()) ? "probe_unreachable" : "error");
+            } finally {
                 stopSelfResult(startId);
             }
         });
@@ -322,7 +322,6 @@ public class AirFilterVpnService extends VpnService implements PlatformInterface
     }
 
     @Override public LocalDNSTransport localDNSTransport() {
-        if (isProbe()) return null;
         return new LocalDNSTransport() {
             @Override public boolean raw() { return false; }
             @Override public void exchange(ExchangeContext context, byte[] request) { context.errorCode(4); }
@@ -386,18 +385,18 @@ public class AirFilterVpnService extends VpnService implements PlatformInterface
     @Override public WIFIState readWIFIState() { return null; }
     @Override public void sendNotification(io.nekohasekai.libbox.Notification notification) { }
     @Override public ConnectionOwner findConnectionOwner(int protocol, String host, int port, String remote, int remotePort) throws Exception {
+        // Libbox requires a non-null owner even when Android cannot attribute the socket.
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q || isProbe()) return unknownOwner();
         return onPlatformThread(() -> {
-            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q || isProbe())
-                throw new IOException("Connection owner lookup is unavailable for this request.");
             int uid;
             try {
                 uid = connectivity.getConnectionOwnerUid(protocol,
                         new InetSocketAddress(InetAddress.getByName(host), port),
                         new InetSocketAddress(InetAddress.getByName(remote), remotePort));
-            } catch (SecurityException error) {
-                throw new IOException("Android did not allow connection owner lookup.", error);
+            } catch (SecurityException | IllegalArgumentException | UnknownHostException error) {
+                return unknownOwner();
             }
-            if (uid < 0) throw new IOException("Android did not identify this connection.");
+            if (uid < 0) return unknownOwner();
             String[] packages = getPackageManager().getPackagesForUid(uid);
             ConnectionOwner owner = new ConnectionOwner();
             owner.setUserId(uid);
@@ -406,6 +405,13 @@ public class AirFilterVpnService extends VpnService implements PlatformInterface
             return owner;
         });
     }
+
+    private static ConnectionOwner unknownOwner() {
+        ConnectionOwner owner = new ConnectionOwner();
+        owner.setUserId(-1);
+        return owner;
+    }
+
     @Override public SystemProxyStatus getSystemProxyStatus() { return new SystemProxyStatus(); }
     @Override public void serviceReload() { }
     @Override public void serviceStop() { stopSelf(); }

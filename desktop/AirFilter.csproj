@@ -10,8 +10,8 @@
     <Nullable>enable</Nullable>
     <ApplicationTitle>AirFilter</ApplicationTitle>
     <ApplicationId>dev.airfilter.desktop</ApplicationId>
-    <ApplicationDisplayVersion>0.3.11</ApplicationDisplayVersion>
-    <ApplicationVersion>16</ApplicationVersion>
+    <ApplicationDisplayVersion>1.0.5</ApplicationDisplayVersion>
+    <ApplicationVersion>17</ApplicationVersion>
     <SatelliteResourceLanguages>en;en-US;en-GB;fa;fa-IR</SatelliteResourceLanguages>
     <WindowsPackageType>None</WindowsPackageType>
     <SupportedOSPlatformVersion Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'windows'">10.0.19041.0</SupportedOSPlatformVersion>
@@ -25,11 +25,10 @@
   </PropertyGroup>
   <PropertyGroup Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'android'">
     <ApplicationId>dev.airfilter.vpn.maui</ApplicationId>
-    <ApplicationDisplayVersion>1.0.2</ApplicationDisplayVersion>
-    <ApplicationVersion>737</ApplicationVersion>
+    <ApplicationVersion>744</ApplicationVersion>
     <RuntimeIdentifiers>android-arm64</RuntimeIdentifiers>
     <AndroidPackageFormats>apk</AndroidPackageFormats>
-    <AirFilterAndroidEngine Condition="'$(AirFilterAndroidEngine)' == ''">$(MSBuildProjectDirectory)/../airfilter/app/libs/libbox.aar</AirFilterAndroidEngine>
+    <AirFilterAndroidEngine Condition="'$(AirFilterAndroidEngine)' == ''">$(MSBuildProjectDirectory)/../build/core/sing-box/libbox.aar</AirFilterAndroidEngine>
   </PropertyGroup>
   <ItemGroup>
     <MauiIcon Include="Resources\AppIcon\appicon.svg" />

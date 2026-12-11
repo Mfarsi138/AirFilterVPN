@@ -27,15 +27,47 @@ public partial class MainPage
     private async Task ProfileOptionsAsync(Profile profile)
     {
         if (WindowsVpn.IsNative(profile)) { await WindowsVpnOptionsAsync(profile); return; }
-        var edit = T("Edit", "ویرایش");
-#if WINDOWS
-        var export = T("Export QR", "خروجی QR");
-        var choice = await DisplayActionSheetAsync(profile.Name, T("Cancel", "لغو"), null, edit, export);
-        if (choice == export) await ShowQrAsync(profile);
-#else
-        var choice = await DisplayActionSheetAsync(profile.Name, T("Cancel", "لغو"), null, edit);
-#endif
-        if (choice == edit) await EditAsync(profile);
+        if (busy) return;
+        var actions = new VerticalStackLayout
+        {
+            Padding = 18, Spacing = 8, MaximumWidthRequest = 420,
+            Children = { Text(profile.Name, Ink, 21, bold: true) },
+        };
+        var page = new ContentPage
+        {
+            BackgroundColor = Dark, FlowDirection = FlowDirection,
+            Content = new ScrollView { Content = actions },
+        };
+
+        Button MenuAction(string icon, string label, Func<Task> command) => Action($"{icon}   {label}", async () =>
+        {
+            if (!actions.IsEnabled) return;
+            actions.IsEnabled = false;
+            await Navigation.PopModalAsync();
+            await command();
+        });
+
+        actions.Children.Add(MenuAction("✎", T("Edit", "ویرایش"), () => EditAsync(profile)));
+        actions.Children.Add(MenuAction("▣", T("Copy to clipboard", "کپی در کلیپ‌بورد"), async () =>
+        {
+            await Clipboard.Default.SetTextAsync(Profiles.ExportQr(profile));
+            feedback.Text = T("Configuration copied.", "کانفیگ کپی شد.");
+        }));
+        actions.Children.Add(MenuAction("▦", T("Show QR code", "نمایش کد QR"), () => ShowQrAsync(profile)));
+        var delete = MenuAction("×", T("Delete profile", "حذف کانفیگ"), async () =>
+        {
+            if (await ConfirmDeleteAsync(profile))
+                await WithProgressAsync(async () =>
+                {
+                    if (vpn.IsConnected && (activeProfile?.Id ?? settings.Selected) == profile.Id)
+                        await StopVpnAsync();
+                    Remove(profile);
+                });
+        });
+        delete.TextColor = Color.FromArgb("#FFB3B7");
+        actions.Children.Add(delete);
+        actions.Children.Add(MenuAction("‹", T("Close", "بستن"), () => Task.CompletedTask));
+        await Navigation.PushModalAsync(page);
     }
 
 #if WINDOWS
@@ -99,6 +131,8 @@ public partial class MainPage
         }
     }
 
+#endif
+
     private async Task ShowQrAsync(Profile profile)
     {
         var png = await Task.Run(() => ProfileQr.Write(profile));
@@ -122,12 +156,14 @@ public partial class MainPage
             Title = T("Export QR", "خروجی QR"), BackgroundColor = Dark, FlowDirection = this.FlowDirection,
             Content = new ScrollView { Content = layout },
         };
-        layout.Children.Add(Row(
-            Action(T("Save PNG", "ذخیرهٔ PNG"), async () => await SaveQrAsync(png, profile.Protocol), primary: true),
-            Action(T("Close", "بستن"), async () => await Navigation.PopModalAsync())));
+#if WINDOWS
+        layout.Children.Add(Action(T("Save PNG", "ذخیرهٔ PNG"), () => SaveQrAsync(png, profile.Protocol), primary: true));
+#endif
+        layout.Children.Add(Action(T("Close", "بستن"), async () => await Navigation.PopModalAsync()));
         await Navigation.PushModalAsync(preview);
     }
 
+#if WINDOWS
     private async Task SaveQrAsync(byte[] png, string protocol)
     {
         var picker = new Windows.Storage.Pickers.FileSavePicker

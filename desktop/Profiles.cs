@@ -118,7 +118,9 @@ static class Profiles
         }
         var outbounds = new JsonArray(new JsonObject { ["type"] = "direct", ["tag"] = "direct" });
         if (!endpoint) outbounds.Add(server);
-        var dnsServers = new JsonArray(new JsonObject { ["type"] = "local", ["tag"] = "system" });
+        var dnsServers = new JsonArray(android
+            ? new JsonObject { ["type"] = "udp", ["tag"] = "bootstrap", ["server"] = "1.1.1.1" }
+            : new JsonObject { ["type"] = "local", ["tag"] = "system" });
         for (var index = 0; index < wireGuardDns.Length; index++)
             dnsServers.Add(new JsonObject { ["type"] = "udp", ["tag"] = $"wg-dns-{index}", ["server"] = wireGuardDns[index], ["detour"] = "vpn" });
         var useVpnDns = android || tunnelDns;
@@ -160,7 +162,7 @@ static class Profiles
             ["route"] = new JsonObject
             {
                 ["rules"] = rules, ["auto_detect_interface"] = !endpoint || proxyPort is null || android,
-                ["default_domain_resolver"] = "system", ["final"] = "vpn",
+                ["default_domain_resolver"] = android ? "bootstrap" : "system", ["final"] = "vpn",
             },
         };
         if (android && proxyPort is null)

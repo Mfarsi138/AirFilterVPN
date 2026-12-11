@@ -2,19 +2,21 @@
 using System.Drawing;
 using System.Drawing.Imaging;
 using System.Runtime.InteropServices;
+using DrawingColor = System.Drawing.Color;
+using DrawingFormat = System.Drawing.Imaging.ImageFormat;
+using DrawingRectangle = System.Drawing.Rectangle;
+#endif
 using ZXing;
 using ZXing.Common;
 using ZXing.QrCode;
 using ZXing.QrCode.Internal;
-using DrawingColor = System.Drawing.Color;
-using DrawingFormat = System.Drawing.Imaging.ImageFormat;
-using DrawingRectangle = System.Drawing.Rectangle;
 using FormatException = System.FormatException;
 
 namespace AirFilter;
 
 static class ProfileQr
 {
+#if WINDOWS
     private const int ImageLimit = 8192;
 
     public static string Read(Stream image)
@@ -92,6 +94,7 @@ static class ProfileQr
             TryHarder = true, TryInverted = true, PossibleFormats = [BarcodeFormat.QR_CODE],
         },
     };
+#endif
 
     public static byte[] Write(Profile profile)
     {
@@ -107,6 +110,8 @@ static class ProfileQr
         ZXing.Rendering.PixelData image;
         try { image = writer.Write(payload); }
         catch (WriterException error) { throw new FormatException("This configuration is too large for one QR code.", error); }
+        using var png = new MemoryStream();
+#if WINDOWS
         using var bitmap = new Bitmap(image.Width, image.Height, PixelFormat.Format32bppArgb);
         var data = bitmap.LockBits(new DrawingRectangle(0, 0, bitmap.Width, bitmap.Height), ImageLockMode.WriteOnly, PixelFormat.Format32bppArgb);
         try
@@ -116,9 +121,15 @@ static class ProfileQr
                 Marshal.Copy(image.Pixels, row * rowSize, IntPtr.Add(data.Scan0, row * data.Stride), rowSize);
         }
         finally { bitmap.UnlockBits(data); }
-        using var png = new MemoryStream();
         bitmap.Save(png, DrawingFormat.Png);
+#elif ANDROID
+        using var bitmap = global::Android.Graphics.Bitmap.CreateBitmap(image.Width, image.Height,
+            global::Android.Graphics.Bitmap.Config.Argb8888!)!;
+        using var pixels = Java.Nio.ByteBuffer.Wrap(image.Pixels)!;
+        bitmap.CopyPixelsFromBuffer(pixels);
+        if (!bitmap.Compress(global::Android.Graphics.Bitmap.CompressFormat.Png!, 100, png))
+            throw new IOException("Could not create the QR image.");
+#endif
         return png.ToArray();
     }
 }
-#endif

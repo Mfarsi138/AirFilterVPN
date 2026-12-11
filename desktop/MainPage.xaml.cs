@@ -701,12 +701,16 @@ public partial class MainPage : ContentPage
         }, primary: true), Action(T("Cancel", "لغو"), async () => await Navigation.PopModalAsync())));
         layout.Children.Add(Action(T("Delete profile", "حذف کانفیگ"), async () =>
         {
-            if (!await editor.DisplayAlertAsync(T("Delete profile?", "کانفیگ حذف شود؟"), profile.Name, T("Delete", "حذف"), T("Cancel", "لغو"))) return;
+            if (!await ConfirmDeleteAsync(profile, editor)) return;
             Remove(profile);
             await Navigation.PopModalAsync();
         }));
         await Navigation.PushModalAsync(editor);
     }
+
+    private Task<bool> ConfirmDeleteAsync(Profile profile, Page? owner = null) =>
+        (owner ?? this).DisplayAlertAsync(T("Delete profile?", "کانفیگ حذف شود؟"), profile.Name,
+            T("Delete", "حذف"), T("Cancel", "لغو"));
 
     private void Remove(Profile profile)
     {
@@ -763,6 +767,7 @@ public partial class MainPage : ContentPage
         connect.Text = connected ? T("Disconnect", "قطع اتصال") : T("Connect", "اتصال");
         connect.IsEnabled = !busy && (connected || Selected is not null);
 #if ANDROID
+        connect.IsVisible = connect.IsEnabled;
         SemanticProperties.SetDescription(connect, connect.Text);
 #elif WINDOWS
         power.IsVisible = connect.IsEnabled;
@@ -775,8 +780,8 @@ public partial class MainPage : ContentPage
         SemanticProperties.SetDescription(activity, T("Operation in progress", "در حال انجام عملیات"));
         activity.IsVisible = busy && phase != TurbinePhase.Connecting;
 #else
-        activity.IsRunning = busy;
-        activity.IsVisible = busy;
+        activity.IsRunning = busy && phase != TurbinePhase.Connecting;
+        activity.IsVisible = activity.IsRunning;
 #endif
         UpdateSpeedText();
     }
@@ -821,6 +826,8 @@ public partial class MainPage : ContentPage
     {
 #if WINDOWS
         return motion.AnimationsEnabled;
+#elif ANDROID
+        return Android.Animation.ValueAnimator.AreAnimatorsEnabled();
 #else
         return true;
 #endif

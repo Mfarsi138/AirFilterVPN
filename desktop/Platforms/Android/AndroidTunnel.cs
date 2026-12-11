@@ -1,10 +1,5 @@
 #if ANDROID
 using Android.Content;
-using System.Diagnostics;
-using System.Net;
-using System.Net.Sockets;
-using System.Security.Cryptography;
-using System.Text.Json.Nodes;
 
 namespace AirFilter;
 
@@ -85,77 +80,35 @@ sealed class AndroidTunnel
     public async Task<int> ProbeAsync(Profile profile)
     {
         if (IsConnected) throw new InvalidOperationException("Disconnect before testing servers.");
-        using var reservation = new TcpListener(IPAddress.Loopback, 0);
-        reservation.Start();
-        var port = ((IPEndPoint)reservation.LocalEndpoint).Port;
-        const string username = "airfilter";
-        var password = RandomNumberGenerator.GetHexString(24);
-        var config = Profiles.Config(profile, [], proxyPort: port, android: true);
-        config["route"]!["auto_detect_interface"] = false;
-        config["inbounds"]![0]!["users"] = new JsonArray(new JsonObject { ["username"] = username, ["password"] = password });
+        var id = Guid.NewGuid().ToString("N");
+        var resultFile = Path.Combine(Cache, "latency-" + id);
         using var intent = new Intent().SetClassName(Context.PackageName!, ProbeService);
-        intent.PutExtra("config", config.ToJsonString());
-        reservation.Stop();
+        intent.PutExtra("latency", id);
+        intent.PutExtra("config", Profiles.Config(profile, [], android: true).ToJsonString());
+        Context.StartService(intent);
         try
         {
-            Context.StartService(intent);
-            await WaitForProbePortAsync(port);
-
-            var proxy = new WebProxy($"socks5://127.0.0.1:{port}") { Credentials = new NetworkCredential(username, password) };
-            using var handler = new SocketsHttpHandler { Proxy = proxy, AllowAutoRedirect = false };
-            using var client = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(5) };
-            foreach (var address in new[] { "https://www.gstatic.com/generate_204", "https://cp.cloudflare.com/generate_204" })
+            for (var attempt = 0; attempt < 150; attempt++)
             {
-                var elapsed = Stopwatch.StartNew();
-                try
+                if (File.Exists(resultFile))
                 {
-                    using var response = await client.GetAsync(address, HttpCompletionOption.ResponseHeadersRead);
-                    if (response.StatusCode == HttpStatusCode.NoContent) return Math.Max(1, (int)elapsed.ElapsedMilliseconds);
+                    var result = await File.ReadAllTextAsync(resultFile);
+                    if (int.TryParse(result, out var milliseconds) && milliseconds > 0) return milliseconds;
+                    if (result == "probe_unreachable")
+                        throw new ProbeUnreachableException("The selected VPN profile did not reach either HTTPS test endpoint.");
+                    throw new IOException("The VPN engine could not test the selected profile.");
                 }
-                catch (HttpRequestException error)
-                {
-                    global::Android.Util.Log.Warn("AirFilterCore", $"HTTPS probe: {error.HttpRequestError}, HTTP {(int?)error.StatusCode}.");
-                }
-                catch (TaskCanceledException) { }
+                await Task.Delay(200);
             }
-            if (!WorkerRunning("latency")) throw new IOException("The VPN engine stopped before the latency test completed.");
-            throw new ProbeUnreachableException("The selected VPN profile did not reach either HTTPS test endpoint.");
-        }
-        finally
-        {
             Context.StopService(intent);
             LogNativeFailure("latency");
+            throw new IOException("The VPN engine did not finish the latency test.");
         }
-    }
-
-    private static async Task WaitForProbePortAsync(int port)
-    {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
-        try
-        {
-            while (true)
-            {
-                using var socket = new TcpClient();
-                try
-                {
-                    await socket.ConnectAsync(IPAddress.Loopback, port, timeout.Token);
-                    return;
-                }
-                catch (SocketException) { await Task.Delay(180, timeout.Token); }
-            }
-        }
-        catch (OperationCanceledException) when (timeout.IsCancellationRequested)
-        {
-            throw new IOException("The VPN engine did not start the latency test.");
-        }
+        finally { File.Delete(resultFile); }
     }
 
     public TunnelTraffic? GetTraffic() => null;
     internal static void RecordUnexpectedStop() => LogNativeFailure("tunnel");
-
-    private static bool WorkerRunning(string worker) =>
-        (Context.GetSystemService(Context.ActivityService) as global::Android.App.ActivityManager)?
-        .RunningAppProcesses?.Any(process => process.ProcessName == $"{Context.PackageName}:{worker}") == true;
 
     public static void UpdateAutomaticConnection(Settings settings)
     {
