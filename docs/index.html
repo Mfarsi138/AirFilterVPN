@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="AirFilter is a simple, ad-free VPN client for Windows and Android. Download AirFilter and connect using your own profile.">
+  <meta name="description" content="AirFilter is a simple, ad-free VPN client for Windows and Android. Download AirFilter 1.0.8 for Windows and Android, pair devices over a hotspot or USB, and choose which sites use a direct connection.">
   <meta name="theme-color" content="#f5f7f8">
   <link rel="icon" href="turbine.png" type="image/png">
   <link rel="stylesheet" href="style.css">
@@ -20,14 +20,14 @@
         <h1 id="headline">A simple, ad-free VPN client.</h1>
         <p>Bring your own VPN profile. Import it, select it, and press the power button to connect.</p>
         <div class="downloads" aria-label="Downloads">
-          <a class="download primary" href="https://github.com/Mfarsi138/AirFilterVPN/releases/download/maui-v1.0.5/AirFilter-1.0.5-Windows-x64.msi">
-            <strong>Download for Windows</strong><small>x64 · MSI</small>
+          <a class="download primary" href="https://github.com/Mfarsi138/AirFilterVPN/releases/download/maui-v1.0.8/AirFilter-1.0.8-Windows-x64.msi">
+            <strong>Download for Windows</strong><small>1.0.8 · x64 · MSI</small>
           </a>
-          <a class="download" href="https://github.com/Mfarsi138/AirFilterVPN/releases/download/maui-v1.0.5/AirFilter-1.0.5-Android-MAUI-arm64.apk">
-            <strong>Download for Android</strong><small>ARM64 · Android 8.0+</small>
+          <a class="download" href="https://github.com/Mfarsi138/AirFilterVPN/releases/download/maui-v1.0.8/AirFilter-1.0.8-Android-MAUI-arm64.apk">
+            <strong>Download for Android</strong><small>1.0.8 · ARM64 · Android 8.0+</small>
           </a>
         </div>
-        <a class="release" href="https://github.com/Mfarsi138/AirFilterVPN/releases/latest">Release notes and all downloads ↗</a>
+        <a class="release" href="https://github.com/Mfarsi138/AirFilterVPN/releases/tag/maui-v1.0.8">Release notes and checksums for 1.0.8 ↗</a>
       </div>
       <div class="art" aria-hidden="true"><img src="turbine.png" alt="" width="256" height="256"></div>
     </section>
@@ -42,11 +42,31 @@
         <ul class="features">
           <li>Import profiles from a link, file, clipboard, or QR code.</li>
           <li>Share profiles via clipboard or QR.</li>
+          <li>Share a VPN over a Wi-Fi hotspot or USB tethering.</li>
+          <li>Use the whitelist to connect directly to domains, IP ranges or countries.</li>
           <li>Test latency for one profile or all profiles.</li>
           <li>Set up per-app routing and automatic connection.</li>
           <li>Switch between English and Persian.</li>
         </ul>
       </div>
+    </section>
+    <section class="pairing" aria-labelledby="share-title">
+      <h2 id="share-title">Share your VPN with another device</h2>
+      <p>Install AirFilter 1.0.8 on both devices. Turn on the host’s hotspot or USB tethering, then connect the receiver to that network.</p>
+      <ol>
+        <li>On the host, disconnect the VPN. Open <strong>Advanced settings → VPN sharing</strong>, select <strong>Enable automatic sharing</strong>, then connect the VPN.</li>
+        <li>On the receiver, disconnect any active VPN and select <strong>Connect to nearby AirFilter</strong> in the same section.</li>
+        <li>Check that both devices show the same code. Confirm on the receiver and approve on the host. AirFilter can reconnect automatically after pairing.</li>
+      </ol>
+      <details lang="fa" dir="rtl">
+        <summary>راهنمای فارسی اشتراک VPN</summary>
+        <p>نسخهٔ ۱٫۰٫۸ را روی هر دو دستگاه نصب کن. هات‌اسپات یا اشتراک اینترنت USB را روی میزبان روشن کن و دستگاه گیرنده را به همان شبکه وصل کن.</p>
+        <ol>
+          <li>روی میزبان، VPN را قطع کن. به <strong>تنظیمات پیشرفته ← اشتراک VPN</strong> برو، «فعال‌کردن اشتراک خودکار» را بزن و سپس VPN را وصل کن.</li>
+          <li>روی گیرنده، VPN فعلی را قطع کن و در همان بخش «اتصال به AirFilter نزدیک» را بزن.</li>
+          <li>اگر کدها یکسان بودند، روی گیرنده «اتصال» و روی میزبان «اجازه» را بزن. برای دفعات بعد، «اتصال خودکار به دستگاه جفت‌شده» را روشن بگذار.</li>
+        </ol>
+      </details>
     </section>
   </main>
   <footer class="frame bar">

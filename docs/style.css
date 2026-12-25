@@ -47,3 +47,11 @@ footer { color: var(--muted); font-size: .875rem; }
 @media (max-width: 32rem) {
   .details { grid-template-columns: 1fr; }
 }
+
+.pairing { padding-block: 1.6rem; border-bottom: 1px solid var(--steel); }
+.pairing p, .pairing ol { max-width: 76ch; margin-block: .85rem; }
+.pairing ol { padding-inline-start: 1.5rem; }
+.pairing li + li { margin-top: .45rem; }
+.pairing details { margin-top: 1.25rem; line-height: 1.95; }
+.pairing summary { color: var(--blue); cursor: pointer; font-weight: 600; }
+.pairing summary:focus-visible { outline: 3px solid var(--blue); outline-offset: 4px; }
