@@ -12,6 +12,7 @@ sealed class WindowsTray : IDisposable
     private readonly Forms.ContextMenuStrip menu = new();
     private readonly WindowsConnectionIcons icons;
     private readonly AppWindow window;
+    private readonly WindowsTaskbarStatus taskbar;
     private readonly Forms.ToolStripMenuItem rates = new() { Enabled = false };
     private readonly Forms.ToolStripMenuItem open = new();
     private readonly Forms.ToolStripMenuItem disconnect = new();
@@ -24,6 +25,8 @@ sealed class WindowsTray : IDisposable
     {
         this.page = page;
         this.window = window;
+        taskbar = new WindowsTaskbarStatus(Microsoft.UI.Win32Interop.GetWindowFromWindowId(window.Id));
+        window.Changed += OnWindowChanged;
         icons = new WindowsConnectionIcons(Path.Combine(FileSystem.Current.CacheDirectory, "connection-icons"));
         menu.Items.AddRange([open, rates, new Forms.ToolStripSeparator(), disconnect, profiles,
             new Forms.ToolStripSeparator(), exit]);
@@ -43,6 +46,8 @@ sealed class WindowsTray : IDisposable
     public void Dispose()
     {
         page.TrayStateChanged -= RefreshRates;
+        window.Changed -= OnWindowChanged;
+        taskbar.Dispose();
         icon.Visible = false;
         icon.Dispose();
         menu.Dispose();
@@ -76,6 +81,11 @@ sealed class WindowsTray : IDisposable
         RefreshRates();
     }
 
+    private void OnWindowChanged(AppWindow sender, AppWindowChangedEventArgs args)
+    {
+        if (args.DidVisibilityChange && sender.IsVisible) taskbar.Set(page.TrayIsConnected);
+    }
+
     private void RefreshRates()
     {
         rates.Text = page.TraySpeed;
@@ -87,7 +97,8 @@ sealed class WindowsTray : IDisposable
         {
             icon.Icon = connected ? icons.Connected : icons.Disconnected;
             connectedIcon = connected;
-            try { window.SetIcon(connected ? icons.ConnectedPath : Path.Combine(AppContext.BaseDirectory, "airfilter.ico")); }
+            taskbar.Set(connected);
+            try { window.SetIcon(connected ? icons.ConnectedPath : icons.DisconnectedPath); }
             catch (COMException) { }
         }
     }

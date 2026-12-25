@@ -16,16 +16,19 @@ sealed class AndroidTunnel
         (Context.GetSystemService(Context.ActivityService) as global::Android.App.ActivityManager)?
         .RunningAppProcesses?.Any(process => process.ProcessName == $"{Context.PackageName}:tunnel") == true;
 
-    public async Task StartAsync(Profile profile, IReadOnlyList<string> bypass, IReadOnlyList<string> directIps)
+    public async Task StartAsync(Profile profile, IReadOnlyList<string> bypass, IReadOnlyList<string> directIps, VpnShare? share = null)
     {
         if (Platform.CurrentActivity is not MainActivity activity || !await activity.RequestVpnAsync())
             throw new InvalidOperationException("Android VPN permission was not granted.");
         using var intent = NewIntent();
-        intent.PutExtra("config", Profiles.Config(profile, bypass, directIps: directIps, android: true).ToJsonString());
-        File.Delete(StateFile);
-        Context.StartForegroundService(intent);
+        var configId = Guid.NewGuid().ToString("N");
+        var configFile = Path.Combine(Cache, "connect-" + configId + ".json");
         try
         {
+            await File.WriteAllTextAsync(configFile, Profiles.Config(profile, bypass, directIps: directIps, android: true, share: share).ToJsonString());
+            intent.PutExtra("config-id", configId);
+            File.Delete(StateFile);
+            Context.StartForegroundService(intent);
             for (var attempt = 0; attempt < 200; attempt++)
             {
                 var state = Status();
@@ -41,6 +44,7 @@ sealed class AndroidTunnel
             LogNativeFailure("tunnel");
             throw;
         }
+        finally { File.Delete(configFile); }
     }
 
     public async Task StopAsync()

@@ -6,6 +6,11 @@ import android.content.SharedPreferences;
 import android.net.VpnService;
 import android.os.SystemClock;
 import android.view.accessibility.AccessibilityEvent;
+import java.io.File;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.util.UUID;
 
 public final class AirFilterAutoConnect extends AccessibilityService {
     private String previousPackage = "";
@@ -24,9 +29,13 @@ public final class AirFilterAutoConnect extends AccessibilityService {
         if (config.isEmpty() || !("\n" + apps + "\n").contains("\n" + app + "\n")
                 || VpnService.prepare(this) != null || SystemClock.elapsedRealtime() - lastAttempt < 3000) return;
         lastAttempt = SystemClock.elapsedRealtime();
+        String id = UUID.randomUUID().toString().replace("-", "");
+        File file = new File(getCacheDir(), "connect-" + id + ".json");
         try {
-            startForegroundService(new Intent(this, AirFilterVpnService.class).putExtra("config", config));
-        } catch (IllegalStateException | SecurityException ignored) {
+            Files.write(file.toPath(), config.getBytes(StandardCharsets.UTF_8));
+            startForegroundService(new Intent(this, AirFilterVpnService.class).putExtra("config-id", id));
+        } catch (IOException | IllegalStateException | SecurityException ignored) {
+            file.delete();
             // Some devices allow the VPN to start only while AirFilter is in the foreground.
         }
     }

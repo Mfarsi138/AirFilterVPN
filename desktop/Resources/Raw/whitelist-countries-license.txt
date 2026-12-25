@@ -1,0 +1,5 @@
+Country prefixes: ipverse/country-ip-blocks
+https://github.com/ipverse/country-ip-blocks
+Source: country-ip-blocks.tar.gz, aggregated RIR allocations (IPv4 and IPv6).
+License: CC0 1.0 Universal, https://creativecommons.org/publicdomain/zero/1.0/
+Snapshot retrieved 2026-12-19. Country allocation is not necessarily physical IP location.

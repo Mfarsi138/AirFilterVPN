@@ -130,6 +130,7 @@ public partial class MainPage : ContentPage
         monitor?.Stop();
         trafficTimer?.Stop();
         animation?.Stop();
+        StopPeerServer();
         while (busy) await Task.Delay(100);
 #if WINDOWS
         await vpn.ShutdownAsync();
@@ -329,47 +330,148 @@ public partial class MainPage : ContentPage
                 Row(Text(T("Language", "زبان"), Ink, 14), language),
                 Option(T("Select the fastest server", "انتخاب سریع‌ترین سرور"), settings.AutoPick, value => settings.AutoPick = value),
                 Section("auto", T("Automatic connection", "اتصال خودکار"), AutoConnectSection()),
-                Section("ips", T("IP addresses outside VPN", "آدرس‌های IP خارج از VPN"), DirectIpsSection()),
+                Section("ips", T("Whitelist", "فهرست سفید"), DirectIpsSection()),
+                Section("share", T("VPN sharing", "اشتراک VPN"), SharingSection()),
                 Row(Text(T("Version", "نسخه"), Ink, 14), Text(version, Quiet, 14)),
                 github,
             },
         };
     }
 
+    private VpnShare? sharing;
+    private Label? shareStatus;
+
+    private View SharingSection()
+    {
+        var content = new VerticalStackLayout { Spacing = 8 };
+        shareStatus = Text("", Quiet, 13);
+        content.Children.Add(shareStatus);
+        AddPeerControls(content);
+        content.Children.Add(Text(T("Turn on Wi-Fi hotspot or USB tethering in your system settings first. Connect the other device and set its HTTP or SOCKS5 proxy to the address below. This shares proxy-compatible traffic.",
+            "ابتدا هات‌اسپات Wi-Fi یا USB tethering را در تنظیمات سیستم روشن کن. دستگاه دیگر را وصل کن و پراکسی HTTP یا SOCKS5 آن را روی آدرس زیر تنظیم کن. ترافیک سازگار با پراکسی به اشتراک گذاشته می‌شود."), Quiet, 13));
+        if (sharing is { } share)
+        {
+            var manualDetails = new VerticalStackLayout { Spacing = 8 };
+            manualDetails.Children.Add(Text($"{T("Address", "آدرس")}  {share.Address}:{share.Port}", Ink, 14));
+            manualDetails.Children.Add(Text($"{T("Username", "نام کاربری")}  {VpnShare.Username}", Ink, 14));
+            manualDetails.Children.Add(Text($"{T("Password", "رمز عبور")}  {share.Password}", Ink, 14));
+            manualDetails.Children.Add(Action(T("Copy proxy details", "کپی مشخصات پراکسی"), () =>
+                Clipboard.Default.SetTextAsync($"{share.Address}:{share.Port}\n{VpnShare.Username}\n{share.Password}")));
+            content.Children.Add(Section("shareManual", T("Manual proxy details", "مشخصات پراکسی دستی"), manualDetails));
+        }
+        content.Children.Add(Action(sharing is null ? T("Enable VPN sharing", "فعال‌کردن اشتراک VPN") : T("Disable VPN sharing", "غیرفعال‌کردن اشتراک VPN"), async () =>
+        {
+            if (vpn.IsConnected)
+            {
+                await DisplayAlertAsync(T("Disconnect first", "ابتدا قطع کن"),
+                    T("Disconnect AirFilter before changing VPN sharing. The proxy stops when the VPN disconnects.",
+                      "پیش از تغییر اشتراک VPN، اتصال AirFilter را قطع کن. پراکسی هنگام قطع VPN متوقف می‌شود."), T("OK", "باشه"));
+                return;
+            }
+            if (sharing is not null)
+            {
+                sharing = null;
+                BuildPage();
+                return;
+            }
+
+            var addresses = VpnShare.LocalAddresses();
+            var manual = T("Enter gateway IP manually", "وارد کردن IP درگاه");
+            var cancel = T("Cancel", "لغو");
+            var choices = addresses.Select(entry => $"{entry.Name} · {entry.Address}").Append(manual).ToArray();
+            var selected = await DisplayActionSheetAsync(T("Choose hotspot or USB address", "آدرس هات‌اسپات یا USB"), cancel, null, choices);
+            if (selected is null || selected == cancel) return;
+            var address = selected == manual
+                ? await DisplayPromptAsync(T("Gateway IPv4", "IPv4 درگاه"), T("Enter the IP of this device on the shared network.", "IP این دستگاه در شبکهٔ اشتراکی را وارد کن."), T("OK", "باشه"), cancel, keyboard: Keyboard.Text)
+                : addresses[Array.IndexOf(choices, selected)].Address;
+            if (address is null) return;
+            var portText = await DisplayPromptAsync(T("Proxy port", "پورت پراکسی"), T("Port used by your other devices.", "پورت اتصال دستگاه‌های دیگر."), T("Enable", "فعال‌سازی"), cancel, initialValue: VpnShare.DefaultPort.ToString(), keyboard: Keyboard.Numeric);
+            if (portText is null) return;
+            if (!int.TryParse(portText, out var port)) throw new FormatException(T("Invalid proxy port.", "پورت پراکسی نامعتبر است."));
+            sharing = VpnShare.Create(address, port);
+            BuildPage();
+        }));
+#if WINDOWS
+        content.Children.Add(Action(T("Open Mobile Hotspot settings", "تنظیمات هات‌اسپات ویندوز"), () => Launcher.Default.OpenAsync(new Uri("ms-settings:network-mobilehotspot"))));
+#elif ANDROID
+        content.Children.Add(Action(T("Open hotspot and tethering settings", "تنظیمات هات‌اسپات و USB"), () =>
+        {
+            using var intent = new global::Android.Content.Intent("android.settings.TETHER_SETTINGS");
+            try { Platform.CurrentActivity?.StartActivity(intent); }
+            catch (global::Android.Content.ActivityNotFoundException)
+            {
+                using var fallback = new global::Android.Content.Intent(global::Android.Provider.Settings.ActionWirelessSettings);
+                Platform.CurrentActivity?.StartActivity(fallback);
+            }
+            return Task.CompletedTask;
+        }));
+#endif
+        UpdateShareStatus();
+        UpdatePairingCode();
+        return content;
+    }
+
+    private VpnShare? activeShare;
+
+    private void UpdateShareStatus()
+    {
+        if (shareStatus is null) return;
+        shareStatus.Text = vpn.IsConnected && activeShare is not null
+            ? T("Proxy sharing active", "اشتراک پراکسی فعال است")
+            : sharing is not null ? T("Ready: connect manually to start sharing.", "آماده: برای آغاز اشتراک، دستی وصل شو.")
+            : T("VPN sharing off", "اشتراک VPN خاموش است");
+    }
+
     private View DirectIpsSection()
     {
         var content = new VerticalStackLayout { Spacing = 8 };
-        content.Children.Add(Text(T("Changes apply the next time you connect with VLESS, VMess, or WireGuard.",
-            "تغییرات در اتصال بعدی با VLESS، VMess یا WireGuard اعمال می‌شود."), Quiet, 13));
-        foreach (var ip in settings.DirectIps)
-            content.Children.Add(Row(Text(ip, Ink, 13), Action(T("Remove", "حذف"), () =>
+        content.Children.Add(Text(T("Whitelisted websites, IP ranges and countries connect directly. Applies when reconnecting with VLESS, VMess or WireGuard.",
+            "سایت‌ها، بازه‌های IP و کشورهای فهرست سفید مستقیم وصل می‌شوند. در اتصال بعدی با VLESS، VMess یا WireGuard اعمال می‌شود."), Quiet, 13));
+        foreach (var rule in settings.DirectIps)
+        {
+            var label = Text(Whitelist.Label(rule), Ink, 13);
+            label.LineBreakMode = LineBreakMode.WordWrap;
+            var remove = Action(T("Remove", "حذف"), () =>
             {
-                settings.DirectIps.Remove(ip);
-                settings.Save(settingsFile);
+                settings.DirectIps.Remove(rule);
+                Save();
                 BuildPage();
                 return Task.CompletedTask;
-            })));
-        content.Children.Add(Action(T("Add IP address", "افزودن آدرس IP"), async () =>
+            });
+            var row = new Grid { ColumnSpacing = 8, ColumnDefinitions = { new ColumnDefinition(GridLength.Star), new ColumnDefinition(GridLength.Auto) } };
+            row.Add(label, 0, 0);
+            row.Add(remove, 1, 0);
+            content.Children.Add(row);
+        }
+        content.Children.Add(Action(T("Add whitelist rule", "افزودن به فهرست سفید"), async () =>
         {
-            var input = await DisplayPromptAsync(T("IP address outside VPN", "آدرس IP خارج از VPN"),
-                T("Enter one IPv4 or IPv6 address.", "یک آدرس IPv4 یا IPv6 وارد کن."),
-                T("Add", "افزودن"), T("Cancel", "لغو"), keyboard: Keyboard.Text);
+            var website = T("Website / URL", "سایت / نشانی");
+            var ip = T("IP address / range", "آدرس / بازهٔ IP");
+            var country = T("Country", "کشور");
+            var cancel = T("Cancel", "لغو");
+            var kind = await DisplayActionSheetAsync(T("Add whitelist rule", "افزودن به فهرست سفید"), cancel, null, website, ip, country);
+            if (kind != website && kind != ip && kind != country) return;
+            var hint = kind == website ? "example.com or https://example.com/page"
+                : kind == ip ? "192.168.1.0/24 or 192.168.1.10-192.168.1.30"
+                : T("Country name or ISO code, e.g. Iran or IR", "نام انگلیسی کشور یا کد آن، مانند Iran یا IR");
+            var input = await DisplayPromptAsync(kind, hint, T("Add", "افزودن"), cancel, keyboard: Keyboard.Text);
             if (input is null) return;
-            if (input.Contains('%') || !IPAddress.TryParse(input.Trim(), out var address))
+            try
             {
-                await DisplayAlertAsync(T("Invalid IP address", "آدرس IP نامعتبر"),
-                    T("Enter one IPv4 or IPv6 address.", "یک آدرس IPv4 یا IPv6 وارد کن."), T("OK", "باشه"));
-                return;
+                var rule = kind == website ? Whitelist.Website(input) : kind == ip ? Whitelist.AddressRule(input) : Whitelist.CountryRule(input);
+                if (settings.DirectIps.Contains(rule)) return;
+                settings.DirectIps.Add(rule);
+                Save();
+                BuildPage();
             }
-            if (address.IsIPv4MappedToIPv6) address = address.MapToIPv4();
-            var ip = address.ToString();
-            if (settings.DirectIps.Contains(ip)) return;
-            settings.DirectIps.Add(ip);
-            settings.Save(settingsFile);
-            BuildPage();
+            catch (FormatException error)
+            {
+                await DisplayAlertAsync(T("Invalid whitelist rule", "قانون نامعتبر"), error.Message, T("OK", "باشه"));
+            }
         }));
         return content;
     }
+
 
     private View AutoConnectSection()
     {
@@ -442,6 +544,7 @@ public partial class MainPage : ContentPage
         if (connected && !vpn.IsConnected && transition is null) AndroidTunnel.RecordUnexpectedStop();
 #endif
         if (connected != vpn.IsConnected) RefreshConnection();
+        if (await MonitorPeerAsync()) return;
 #if WINDOWS
         var profile = settings.Profiles.Find(item => item.Id == settings.DefaultProfile);
         if (closing || busy || profile is null || settings.TriggerApps.Count == 0 ||
@@ -464,7 +567,7 @@ public partial class MainPage : ContentPage
         runningTriggerApps.Clear();
         runningTriggerApps.UnionWith(current);
         if (newlyOpened && !vpn.IsConnected)
-            await WithProgressAsync(() => StartVpnAsync(profile));
+            await WithProgressAsync(() => StartVpnAsync(profile, shareManually: false));
 #else
         await Task.CompletedTask;
 #endif
@@ -514,29 +617,38 @@ public partial class MainPage : ContentPage
         }
     });
 
-    private async Task StartVpnAsync(Profile profile)
+    private async Task StartVpnAsync(Profile profile, bool shareManually = true)
     {
+        var requestedShare = shareManually && profile.Protocol != "socks" ? sharing : null;
         transition = TurbinePhase.Connecting;
         RefreshConnection();
         try
         {
 #if WINDOWS
-            await Task.Run(() => vpn.StartAsync(profile, settings.DirectApps, settings.DirectIps));
+            await Task.Run(() => vpn.StartAsync(profile, settings.DirectApps, settings.DirectIps, requestedShare));
 #else
-            await vpn.StartAsync(profile, settings.DirectApps, settings.DirectIps);
+            await vpn.StartAsync(profile, settings.DirectApps, settings.DirectIps, requestedShare);
 #endif
         }
         catch (Win32Exception error) when (error.NativeErrorCode == 1223)
         {
             throw new InvalidOperationException(T("Windows administrator approval was canceled.", "تأیید دسترسی مدیر ویندوز لغو شد."), error);
         }
+        activeShare = requestedShare;
         activeProfile = profile;
-        settings.Selected = profile.Id;
+        if (profile.Protocol != "socks") settings.Selected = profile.Id;
+        if (requestedShare is not null)
+        {
+            try { StartPeerServer(requestedShare); }
+            catch (Exception error) { feedback.Text = T("Automatic pairing unavailable. ", "جفت‌سازی خودکار در دسترس نیست. ") + error.Message; }
+        }
         Save();
     }
 
     private async Task StopVpnAsync()
     {
+        if (activeProfile?.Protocol == "socks") peerPaused = true;
+        StopPeerServer();
         transition = TurbinePhase.Disconnecting;
         RefreshConnection();
 #if WINDOWS
@@ -753,7 +865,12 @@ public partial class MainPage : ContentPage
     {
         connected = vpn.IsConnected;
         currentProfile.Text = (activeProfile ?? Selected)?.Name ?? T("No profile selected", "کانفیگی انتخاب نشده");
-        if (!connected && transition is null) activeProfile = null;
+        if (!connected && transition is null)
+        {
+            activeProfile = null;
+            activeShare = null;
+            if (peerServer is not null) StopPeerServer();
+        }
         var phase = transition ?? (connected ? TurbinePhase.Connected : TurbinePhase.Disconnected);
         SetPhase(phase);
         status.TextColor = phase == TurbinePhase.Disconnected ? Ink : rotor.Signal;
@@ -783,6 +900,8 @@ public partial class MainPage : ContentPage
         activity.IsRunning = busy && phase != TurbinePhase.Connecting;
         activity.IsVisible = activity.IsRunning;
 #endif
+        UpdateShareStatus();
+        UpdatePairingCode();
         UpdateSpeedText();
     }
 

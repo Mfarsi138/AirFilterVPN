@@ -98,12 +98,21 @@ public class AirFilterVpnService extends VpnService implements PlatformInterface
             });
             return START_NOT_STICKY;
         }
-        String config = intent.getStringExtra("config");
         startForeground(731, notification());
         updateState("starting");
         worker.execute(() -> {
             closeTunnel();
             try {
+                String config;
+                String configId = intent.getStringExtra("config-id");
+                if (configId != null && configId.matches("[0-9a-f]{32}")) {
+                    File file = new File(getCacheDir(), "connect-" + configId + ".json");
+                    try { config = new String(Files.readAllBytes(file.toPath()), StandardCharsets.UTF_8); }
+                    finally { file.delete(); }
+                } else {
+                    config = intent.getStringExtra("config");
+                }
+                if (config == null || config.isEmpty()) throw new IOException("VPN configuration is missing.");
                 initialize(this);
                 server = new CommandServer(this, this);
                 server.start();

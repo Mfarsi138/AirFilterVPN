@@ -12,7 +12,7 @@ namespace AirFilter;
 
 sealed class WindowsVpnWorker(Process process, NamedPipeServerStream pipe)
 {
-    private sealed record Request(Profile? Profile, string[]? Apps = null, string[]? Ips = null);
+    private sealed record Request(Profile? Profile, string[]? Apps = null, string[]? Ips = null, VpnShare? Share = null);
     private sealed record Reply(string? Error = null);
     private readonly StreamWriter writer = new(pipe, new UTF8Encoding(false), leaveOpen: true) { AutoFlush = true };
     private readonly StreamReader reader = new(pipe, leaveOpen: true);
@@ -61,9 +61,9 @@ sealed class WindowsVpnWorker(Process process, NamedPipeServerStream pipe)
         }
     }
 
-    public async Task ConnectAsync(Profile profile, IReadOnlyList<string> apps, IReadOnlyList<string> ips)
+    public async Task ConnectAsync(Profile profile, IReadOnlyList<string> apps, IReadOnlyList<string> ips, VpnShare? share)
     {
-        await SendAsync(new Request(profile, [.. apps], [.. ips]));
+        await SendAsync(new Request(profile, [.. apps], [.. ips], share));
         HasTunnel = true;
     }
 
@@ -75,7 +75,7 @@ sealed class WindowsVpnWorker(Process process, NamedPipeServerStream pipe)
 
     private async Task SendAsync(Request request)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(32));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         try
         {
             await writer.WriteLineAsync(JsonSerializer.Serialize(request).AsMemory(), timeout.Token);
@@ -134,7 +134,7 @@ sealed class WindowsVpnWorker(Process process, NamedPipeServerStream pipe)
                     if (request.Profile is { } selected)
                     {
                         var profile = Profiles.Import(selected.ServerJson).Single();
-                        await engine.StartAsync(profile, request.Apps ?? [], request.Ips ?? []);
+                        await engine.StartAsync(profile, request.Apps ?? [], request.Ips ?? [], request.Share);
                     }
                     else await engine.StopAsync();
                 }

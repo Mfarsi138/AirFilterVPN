@@ -14,6 +14,7 @@ sealed class SingBox
     private Process? tunnel;
     private string? tunnelConfig;
     private WindowsVpn? windowsVpn;
+    private string? sharingFirewallRule;
 #if WINDOWS
     private WindowsVpnWorker? worker;
 #endif
@@ -33,7 +34,7 @@ sealed class SingBox
         return new WindowsPrincipal(identity).IsInRole(WindowsBuiltInRole.Administrator);
     }
 
-    public async Task StartAsync(Profile profile, IReadOnlyList<string> bypass, IReadOnlyList<string> directIps)
+    public async Task StartAsync(Profile profile, IReadOnlyList<string> bypass, IReadOnlyList<string> directIps, VpnShare? share = null)
     {
         if (IsConnected) return;
         if (tunnel is not null) await StopAsync();
@@ -47,6 +48,7 @@ sealed class SingBox
         windowsVpn = null;
         if (WindowsVpn.IsNative(profile))
         {
+            if (share is not null) throw new InvalidOperationException("VPN sharing requires a VLESS, VMess or WireGuard profile.");
             var entry = WindowsVpn.FromProfile(profile);
             await entry.DialAsync(disconnect: false);
             windowsVpn = entry;
@@ -60,15 +62,22 @@ sealed class SingBox
         if (!IsAdministrator())
         {
             worker ??= await WindowsVpnWorker.LaunchAsync();
-            await worker.ConnectAsync(profile, bypass, directIps);
+            await worker.ConnectAsync(profile, bypass, directIps, share);
             return;
         }
 #endif
-        var file = WriteConfig(profile, bypass, directIps: directIps);
+        if (share is not null)
+        {
+            share.Validate();
+            if (!VpnShare.LocalAddresses().Any(entry => entry.Address == share.Address))
+                throw new InvalidOperationException("The selected hotspot or USB address is unavailable. Enable the network and retry.");
+        }
+        var file = WriteConfig(profile, bypass, directIps: directIps, share: share);
         Process? process = null;
         try
         {
             await CheckAsync(file);
+            if (share is not null) await OpenSharingFirewallAsync(share);
             process = Start("run", file, hiddenConsole: true);
             var adapterReady = false;
             for (var attempt = 0; attempt < 48; attempt++)
@@ -93,8 +102,12 @@ sealed class SingBox
         }
         catch
         {
-            if (process is not null) await EndAsync(process, graceful: true);
-            File.Delete(file);
+            try { if (process is not null) await EndAsync(process, graceful: true); }
+            finally
+            {
+                await CloseSharingFirewallAsync();
+                File.Delete(file);
+            }
             throw;
         }
     }
@@ -123,6 +136,7 @@ sealed class SingBox
         }
         finally
         {
+            await CloseSharingFirewallAsync();
             if (file is not null) File.Delete(file);
         }
     }
@@ -375,18 +389,70 @@ sealed class SingBox
         }
     }
 
+    private async Task OpenSharingFirewallAsync(VpnShare share)
+    {
+        await CloseSharingFirewallAsync();
+        // One rule per installed engine prevents stale rules from accumulating after an abnormal exit.
+        var name = "AirFilter proxy sharing " + Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(Path.GetFullPath(executable))))[..16];
+        await RunFirewallAsync(false, "delete", "rule", "name=" + name, "program=" + Path.GetFullPath(executable));
+        await RunFirewallAsync(false, "delete", "rule", "name=" + name + " pairing", "program=" + Environment.ProcessPath!);
+        sharingFirewallRule = name;
+        await RunFirewallAsync(true, "add", "rule", "name=" + name, "dir=in", "action=allow",
+            "program=" + Path.GetFullPath(executable), "protocol=TCP", "localip=" + share.Address,
+            "localport=" + share.Port, "remoteip=LocalSubnet", "profile=any");
+        await RunFirewallAsync(true, "add", "rule", "name=" + name + " pairing", "dir=in", "action=allow",
+            "program=" + Environment.ProcessPath!, "protocol=TCP", "localip=" + share.Address,
+            "localport=" + PeerLink.Port, "remoteip=LocalSubnet", "profile=any");
+    }
+
+    private async Task CloseSharingFirewallAsync()
+    {
+        if (sharingFirewallRule is not { } name) return;
+        try
+        {
+            await RunFirewallAsync(false, "delete", "rule", "name=" + name, "program=" + Path.GetFullPath(executable));
+            await RunFirewallAsync(false, "delete", "rule", "name=" + name + " pairing", "program=" + Environment.ProcessPath!);
+        }
+        finally { sharingFirewallRule = null; }
+    }
+
+    private static async Task RunFirewallAsync(bool required, params string[] command)
+    {
+        var start = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "netsh.exe"))
+        {
+            UseShellExecute = false, CreateNoWindow = true,
+        };
+        start.ArgumentList.Add("advfirewall");
+        start.ArgumentList.Add("firewall");
+        foreach (var argument in command) start.ArgumentList.Add(argument);
+        try
+        {
+            using var process = Process.Start(start) ?? throw new IOException("Windows Firewall did not start.");
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(6));
+            try { await process.WaitForExitAsync(timeout.Token); }
+            catch (OperationCanceledException)
+            {
+                if (!process.HasExited) process.Kill();
+                throw new IOException("Windows Firewall did not respond.");
+            }
+            if (required && process.ExitCode != 0)
+                throw new IOException("Windows Firewall could not open the VPN sharing port.");
+        }
+        catch (Exception error) when (!required && error is IOException or System.ComponentModel.Win32Exception) { }
+    }
+
     private void CheckAvailable()
     {
         if (!IsAvailable) throw new FileNotFoundException("The bundled sing-box VPN engine is missing.");
     }
 
     private static string WriteConfig(Profile profile, IReadOnlyList<string> bypass, int? port = null,
-        IReadOnlyList<string>? directIps = null)
+        IReadOnlyList<string>? directIps = null, VpnShare? share = null)
     {
         var directory = Path.Combine(FileSystem.Current.AppDataDirectory, "session");
         Directory.CreateDirectory(directory);
         var path = Path.Combine(directory, $"{Guid.NewGuid():N}.json");
-        File.WriteAllText(path, Profiles.Config(profile, bypass, port, directIps, tunnelDns: port is null).ToJsonString());
+        File.WriteAllText(path, Profiles.Config(profile, bypass, port, directIps, tunnelDns: port is null, share: share).ToJsonString());
         return path;
     }
 

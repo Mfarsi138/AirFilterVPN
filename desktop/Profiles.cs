@@ -21,6 +21,9 @@ sealed class Settings
     public bool AutoPick { get; set; }
     public bool AndroidAutoConnect { get; set; }
     public bool Persian { get; set; }
+    public PairedAirFilter? PairedHost { get; set; }
+    public bool AutoPeer { get; set; }
+    public string? PairingToken { get; set; }
 
     public static Settings Load(string file) =>
         File.Exists(file) ? JsonSerializer.Deserialize<Settings>(File.ReadAllText(file)) ?? new() : new();
@@ -37,6 +40,17 @@ sealed class Settings
 static class Profiles
 {
     private static readonly JsonSerializerOptions Formatted = new() { WriteIndented = true };
+
+    public static Profile FromPeer(VpnShare share)
+    {
+        share.Validate();
+        return Create("AirFilter shared connection", new JsonObject
+        {
+            ["type"] = "socks", ["server"] = share.Address, ["server_port"] = share.Port,
+            ["version"] = "5", ["username"] = VpnShare.Username, ["password"] = share.Password,
+            ["udp_over_tcp"] = true,
+        });
+    }
 
     public static Profile[] Import(string source)
     {
@@ -95,7 +109,7 @@ static class Profiles
     }
 
     public static JsonObject Config(Profile profile, IReadOnlyList<string> bypass, int? proxyPort = null,
-        IReadOnlyList<string>? directIps = null, bool android = false, bool tunnelDns = false)
+        IReadOnlyList<string>? directIps = null, bool android = false, bool tunnelDns = false, VpnShare? share = null)
     {
         var server = JsonNode.Parse(profile.ServerJson)!.AsObject();
         var wireGuardDns = server["airfilter_dns"] is JsonArray configuredDns
@@ -105,16 +119,19 @@ static class Profiles
         var endpoint = profile.Protocol == "wireguard";
         server["tag"] = "vpn";
         var rules = new JsonArray();
+        var domains = proxyPort is null ? Whitelist.Domains(directIps ?? []) : [];
         if (proxyPort is null)
         {
-            if (directIps is { Count: > 0 })
-            {
-                var addresses = directIps.Select(IPAddress.Parse)
-                    .Select(address => $"{address}/{(address.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork ? 32 : 128)}");
-                rules.Add(new JsonObject { ["ip_cidr"] = Strings(addresses), ["outbound"] = "direct" });
-            }
             rules.Add(new JsonObject { ["port"] = 53, ["action"] = "hijack-dns" });
+            var addresses = Whitelist.Prefixes(directIps ?? []);
+            if (addresses.Length > 0)
+                rules.Add(new JsonObject { ["ip_cidr"] = Strings(addresses), ["outbound"] = "direct" });
             if (!android && bypass.Count > 0) rules.Add(new JsonObject { ["process_path"] = Strings(bypass), ["outbound"] = "direct" });
+            if (domains.Length > 0)
+            {
+                rules.Add(new JsonObject { ["action"] = "sniff" });
+                rules.Add(new JsonObject { ["domain_suffix"] = Strings(domains), ["outbound"] = "direct" });
+            }
         }
         var outbounds = new JsonArray(new JsonObject { ["type"] = "direct", ["tag"] = "direct" });
         if (!endpoint) outbounds.Add(server);
@@ -123,7 +140,7 @@ static class Profiles
             : new JsonObject { ["type"] = "local", ["tag"] = "system" });
         for (var index = 0; index < wireGuardDns.Length; index++)
             dnsServers.Add(new JsonObject { ["type"] = "udp", ["tag"] = $"wg-dns-{index}", ["server"] = wireGuardDns[index], ["detour"] = "vpn" });
-        var useVpnDns = android || tunnelDns;
+        var useVpnDns = android || tunnelDns || share is not null;
         if (useVpnDns && wireGuardDns.Length == 0)
             dnsServers.Add(new JsonObject { ["type"] = "https", ["tag"] = "vpn-dns", ["server"] = "1.1.1.1", ["detour"] = "vpn" });
         if (endpoint && proxyPort is not null && !android)
@@ -165,6 +182,30 @@ static class Profiles
                 ["default_domain_resolver"] = android ? "bootstrap" : "system", ["final"] = "vpn",
             },
         };
+        if (profile.Protocol == "socks" && proxyPort is null)
+            result["inbounds"]![0]!["route_exclude_address"] = new JsonArray(server["server"]!.ToString() + "/32");
+        if (share is not null && proxyPort is null)
+        {
+            share.Validate();
+            result["inbounds"]!.AsArray().Add(new JsonObject
+            {
+                ["type"] = "mixed", ["tag"] = "airfilter-share",
+                ["listen"] = share.Address, ["listen_port"] = share.Port,
+                ["users"] = new JsonArray(new JsonObject { ["username"] = VpnShare.Username, ["password"] = share.Password }),
+            });
+            rules.Insert(0, new JsonObject { ["inbound"] = "airfilter-share", ["outbound"] = "vpn" });
+            if (endpoint)
+                rules.Insert(0, new JsonObject
+                {
+                    ["inbound"] = "airfilter-share", ["action"] = "resolve",
+                    ["server"] = wireGuardDns.Length > 0 ? "wg-dns-0" : "vpn-dns",
+                });
+        }
+        if (domains.Length > 0)
+            result["dns"]!["rules"] = new JsonArray(new JsonObject
+            {
+                ["domain_suffix"] = Strings(domains), ["action"] = "route", ["server"] = android ? "bootstrap" : "system",
+            });
         if (android && proxyPort is null)
         {
             var tun = result["inbounds"]![0]!.AsObject();
@@ -338,7 +379,7 @@ static class Profiles
     private static Profile Create(string? name, JsonObject server)
     {
         var type = server["type"]?.ToString();
-        if (type is not ("vless" or "vmess" or "wireguard")) throw new FormatException("Unsupported server protocol.");
+        if (type is not ("vless" or "vmess" or "wireguard" or "socks")) throw new FormatException("Unsupported server protocol.");
         CheckLocalPaths(server);
         var address = Endpoint(server);
         var host = ValidateHost(address[type == "wireguard" ? "address" : "server"]?.ToString() ?? "");
@@ -347,6 +388,12 @@ static class Profiles
         {
             _ = ValidateKey(server["private_key"]?.ToString() ?? "");
             _ = ValidateKey(address["public_key"]?.ToString() ?? "");
+        }
+        else if (type == "socks")
+        {
+            if (server["username"]?.ToString() != VpnShare.Username || server["version"]?.ToString() != "5")
+                throw new FormatException("Invalid AirFilter sharing profile.");
+            new VpnShare(host, ValidatePort(server["server_port"]?.ToString() ?? ""), server["password"]?.ToString() ?? "").Validate();
         }
         else _ = ValidateUuid(server["uuid"]?.ToString() ?? "");
         return new Profile(Guid.NewGuid().ToString("N"), string.IsNullOrWhiteSpace(name) ? host : name.Trim(),

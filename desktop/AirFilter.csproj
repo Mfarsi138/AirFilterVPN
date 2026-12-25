@@ -10,8 +10,8 @@
     <Nullable>enable</Nullable>
     <ApplicationTitle>AirFilter</ApplicationTitle>
     <ApplicationId>dev.airfilter.desktop</ApplicationId>
-    <ApplicationDisplayVersion>1.0.5</ApplicationDisplayVersion>
-    <ApplicationVersion>17</ApplicationVersion>
+    <ApplicationDisplayVersion>1.0.8</ApplicationDisplayVersion>
+    <ApplicationVersion>20</ApplicationVersion>
     <SatelliteResourceLanguages>en;en-US;en-GB;fa;fa-IR</SatelliteResourceLanguages>
     <WindowsPackageType>None</WindowsPackageType>
     <SupportedOSPlatformVersion Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'windows'">10.0.19041.0</SupportedOSPlatformVersion>
@@ -25,13 +25,15 @@
   </PropertyGroup>
   <PropertyGroup Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'android'">
     <ApplicationId>dev.airfilter.vpn.maui</ApplicationId>
-    <ApplicationVersion>744</ApplicationVersion>
+    <ApplicationVersion>747</ApplicationVersion>
     <RuntimeIdentifiers>android-arm64</RuntimeIdentifiers>
     <AndroidPackageFormats>apk</AndroidPackageFormats>
     <AirFilterAndroidEngine Condition="'$(AirFilterAndroidEngine)' == ''">$(MSBuildProjectDirectory)/../build/core/sing-box/libbox.aar</AirFilterAndroidEngine>
   </PropertyGroup>
   <ItemGroup>
     <MauiIcon Include="Resources\AppIcon\appicon.svg" />
+    <EmbeddedResource Include="Resources\Raw\whitelist-countries.json.gz" LogicalName="AirFilter.WhitelistCountries" />
+    <EmbeddedResource Include="Resources\Raw\whitelist-countries-license.txt" LogicalName="AirFilter.WhitelistCountriesLicense" />
     <MauiSplashScreen Include="Resources\Splash\splash.svg" Color="#101D2A" BaseSize="128,128" />
     <MauiImage Include="Resources\Images\turbine.png" />
     <MauiFont Include="Resources\Fonts\*" />
